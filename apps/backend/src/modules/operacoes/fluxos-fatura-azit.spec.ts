@@ -165,37 +165,67 @@ describe('RESCISÃO — acerto e efetivação', () => {
   });
 });
 
-describe('QUITAÇÃO ANTECIPADA — parcela em fatura AZIT já disponível', () => {
-  const montar = (faturasPix: unknown[]) => {
+describe('QUITAÇÃO ANTECIPADA — parcela em fatura AZIT já disponível (opção A, 28/11)', () => {
+  const parcelaFutura = { id: 'p-23', contratoId: 'c-veiculo', display: '23/104', numero: 23, valorNominal: dec(749), valorPago: null, dataVencimento: dia('2027-01-04'), faturaId: null, acordoId: null };
+  const montar = (faturasPix: unknown[], abertas: unknown[] = [parcelaVeiculo, parcelaFutura]) => {
     const { db, chamadas } = bancoFrouxo({
-      contratoCredito: { findFirst: jest.fn().mockResolvedValue({ id: 'c-veiculo', taxaDescontoQuitacao: dec(1), periodicidade: 'SEMANAL', catalogoVersaoRef: null }) },
-      parcela: { findMany: jest.fn().mockResolvedValue([parcelaVeiculo]), count: jest.fn().mockResolvedValue(1) },
+      contratoCredito: { findFirst: jest.fn().mockResolvedValue({ id: 'c-veiculo', contaId: 'conta-1', taxaDescontoQuitacao: dec(1), periodicidade: 'SEMANAL', catalogoVersaoRef: null }), update: jest.fn().mockResolvedValue({}) },
+      parcela: { findMany: jest.fn().mockResolvedValue(abertas), count: jest.fn().mockResolvedValue(abertas.length), update: jest.fn().mockResolvedValue({}), findUnique: jest.fn().mockResolvedValue({ faturaId: null }) },
       fatura: { findMany: jest.fn().mockResolvedValue(faturasPix), update: jest.fn().mockResolvedValue({}) },
     });
-    return { service: new QuitacaoService({ db } as never, {} as never), chamadas };
+    const contaFatura = contaFaturaCom();
+    const dbTx = db as unknown as { $transaction: unknown };
+    dbTx.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+    return { service: new QuitacaoService({ db } as never, {} as never, contaFatura), chamadas, contaFatura };
   };
+  const f22 = { id: 'f2', numero: 22, dataVencimento: dia('2026-11-02') };
 
-  it('ANTES a quitação cobrava 749,00 e gravava a fatura PAGA por cima dos 540 já pagos; AGORA recusa e explica o caminho', async () => {
-    const { service, chamadas } = montar([{ id: 'f2', numero: 22 }]);
-    await expect(service.simular('c-veiculo')).rejects.toMatchObject({ status: 422, response: { erro: 'parcela_em_fatura_pix_sob_demanda' } });
-    await expect(service.quitar('c-veiculo', undefined, 'u-luis')).rejects.toMatchObject({ response: { mensagem: expect.stringContaining('#22') } });
-    expect(chamadas.fatura.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['f2'] }, modeloEncargo: 'AZIT', status: 'FECHADA' } }));
-    expect(chamadas.fatura.update).toBeUndefined(); // nenhuma fatura virou PAGA (a gravação nem foi alcançada)
-    expect(chamadas.parcela?.update).toBeUndefined();
-  });
-
-  it('AVALIAR o contrato (valor presente da carteira, §27.8) não esbarra na trava — produção 27/11: os cartões da carteira de clientes ficavam vazios', async () => {
-    const { service } = montar([{ id: 'f2', numero: 22 }]);
-    const sim = await service.simular('c-veiculo', undefined, { avaliacao: true });
+  it('ANTES a simulação inteira era recusada (caso Marcos, fatura #65); AGORA a fatura fica DE FORA, com o valor do dia, e a quitação leva as demais', async () => {
+    const { service, contaFatura } = montar([f22]);
+    const sim = await service.simular('c-veiculo');
+    expect(sim.parcelas.map((p) => p.display)).toEqual(['23/104']); // só a que não está em fatura
     expect(sim.valorNominalTotal).toBe(74900);
-    await expect(service.quitar('c-veiculo', undefined, 'u-luis')).rejects.toMatchObject({ response: { erro: 'parcela_em_fatura_pix_sob_demanda' } }); // executar continua travado
+    const hoje = contaFatura.projetar(await contaFatura.carregar('conta-1')).faturas.find((x) => x.id === 'f2')!.totalHoje;
+    expect(sim.faturasForaDaQuitacao).toEqual([{ faturaId: 'f2', numero: 22, vencimento: '2026-11-02', parcelas: ['22/104'], valorHoje: hoje }]);
+    expect(sim.liquidacaoTotal).toBe(true); // a fatura de fora conta como incluída: isenções da liquidação valem
   });
 
-  it('parcela fora de fatura AZIT em aberto continua antecipável como sempre', async () => {
+  it('quitar grava só as parcelas fora de fatura — a fatura AZIT não vira PAGA por cima do Pix parcial, e o contrato NÃO encerra (encerra quando a fatura for paga)', async () => {
+    const { service, chamadas } = montar([f22]);
+    const r = await service.quitar('c-veiculo', undefined, 'u-luis');
+    expect(r.quitadas).toBe(1);
+    expect(chamadas.parcela.update).toHaveBeenCalledTimes(1);
+    expect(chamadas.parcela.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'p-23' } }));
+    expect(chamadas.fatura?.update).toBeUndefined(); // nenhuma fatura tocada
+    expect(chamadas.contratoCredito?.update).toBeUndefined(); // count do mock: a parcela da fatura segue em aberto
+  });
+
+  it('só resta a fatura já disponível: quitar recusa e explica que ela é paga pela página', async () => {
+    const { service } = montar([f22], [parcelaVeiculo]);
+    const sim = await service.simular('c-veiculo');
+    expect(sim.parcelas).toHaveLength(0);
+    expect(sim.liquidacaoTotal).toBe(false);
+    await expect(service.quitar('c-veiculo', undefined, 'u-luis')).rejects.toMatchObject({ response: { erro: 'so_resta_fatura_pix', mensagem: expect.stringContaining('#22') } });
+  });
+
+  it('selecionar EXPLICITAMENTE a parcela já faturada continua recusado (não some em silêncio)', async () => {
+    const { service } = montar([f22]);
+    await expect(service.simular('c-veiculo', ['f2:pv'])).rejects.toMatchObject({ status: 422, response: { erro: 'parcela_em_fatura_pix_sob_demanda' } });
+  });
+
+  it('AVALIAR o contrato (valor presente da carteira, §27.8) leva todas as parcelas, sem fatura de fora — produção 27/11', async () => {
+    const { service } = montar([f22]);
+    const sim = await service.simular('c-veiculo', undefined, { avaliacao: true });
+    expect(sim.valorNominalTotal).toBe(149800);
+    expect(sim.faturasForaDaQuitacao).toEqual([]);
+  });
+
+  it('sem fatura AZIT em aberto, tudo segue antecipável como sempre', async () => {
     const { service } = montar([]);
     const sim = await service.simular('c-veiculo');
-    expect(sim.parcelas).toHaveLength(1);
-    expect(sim.valorNominalTotal).toBe(74900);
+    expect(sim.parcelas).toHaveLength(2);
+    expect(sim.faturasForaDaQuitacao).toEqual([]);
+    expect(sim.liquidacaoTotal).toBe(true);
   });
 });
 

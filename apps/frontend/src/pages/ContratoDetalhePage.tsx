@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
-import { rotuloAtivo, formatCurrency } from '@azit/utils';
+import { rotuloAtivo, formatCurrency, isoParaBR } from '@azit/utils';
 import { contratoService } from '../services/contrato.service';
 import { creditoService } from '../services/credito.service';
 import { operacoesService, SimulacaoQuitacao } from '../services/operacoes.service';
@@ -265,11 +265,29 @@ export function ContratoDetalhePage() {
                   : '; na antecipação parcial a comissão recorrente e a proteção são cobradas integralmente.'}
               </div>
             )}
+            {(simQuitacao.faturasForaDaQuitacao ?? []).length > 0 && (
+              <div className="rounded-[10px] p-[10px]" style={{ background: 'var(--warn-bg)', color: 'var(--warn-fg)' }}>
+                <div className="font-semibold">Fica fora da quitação — paga pela página da fatura</div>
+                {simQuitacao.faturasForaDaQuitacao!.map((f) => (
+                  <div key={f.faturaId} className="mt-[4px] flex justify-between gap-[8px]">
+                    <span>Fatura #{f.numero} · parcela {f.parcelas.join(', ')} · vence {isoParaBR(f.vencimento)}</span>
+                    <b className="tabular-nums">{f.valorHoje !== null ? `${formatCurrency(f.valorHoje)} hoje` : 'ver na página'}</b>
+                  </div>
+                ))}
+                <div className="mt-[6px] text-[11.5px]">
+                  {simQuitacao.parcelas.length > 0
+                    ? 'Essa fatura já está disponível para Pix e não entra na quitação: o cliente paga pelo link da fatura, no valor do dia. O contrato encerra quando ela for paga.'
+                    : 'Só resta essa fatura: não há o que antecipar. O cliente paga pelo link da fatura, e o contrato encerra quando ela for paga.'}
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap justify-end gap-[8px]">
-              <Botao variante="secundaria" tamanho="sm" onClick={() => setSimQuitacao(null)}>Cancelar</Botao>
-              <Botao variante="primaria" tamanho="sm" disabled={simulando} onClick={confirmarQuitacao}>
-                {simulando ? 'Quitando…' : 'Confirmar quitação'}
-              </Botao>
+              <Botao variante="secundaria" tamanho="sm" onClick={() => setSimQuitacao(null)}>{simQuitacao.parcelas.length > 0 ? 'Cancelar' : 'Fechar'}</Botao>
+              {simQuitacao.parcelas.length > 0 && (
+                <Botao variante="primaria" tamanho="sm" disabled={simulando} onClick={confirmarQuitacao}>
+                  {simulando ? 'Quitando…' : 'Confirmar quitação'}
+                </Botao>
+              )}
             </div>
           </div>
         </Modal>

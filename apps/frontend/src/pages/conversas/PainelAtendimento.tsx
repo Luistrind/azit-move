@@ -616,12 +616,15 @@ function AbaQuitacao({ c, onMandar }: { c: Conversa; onMandar: (m: Mensagem) => 
           <Linha r={`${sim.parcelas.length} parcelas em aberto, valor de face`} v={formatCurrency(sim.valorNominalTotal)} />
           <Linha r="Desconto por antecipar" v={`− ${formatCurrency(sim.desconto)}`} />
           <Linha r="Para quitar hoje" v={formatCurrency(sim.valorQuitacao)} forte />
+          {(sim.faturasForaDaQuitacao ?? []).map((f) => (
+            <Linha key={f.faturaId} r={`Fatura #${f.numero} — fora da quitação, paga pelo link da fatura`} v={f.valorHoje !== null ? formatCurrency(f.valorHoje) : 'ver na página'} />
+          ))}
           <div className="mt-[6px] text-[11px]" style={muted}>Pela conta da quitação antecipada, a mesma do contrato. Executar a quitação continua na tela do contrato.</div>
         </Caixa>
       )}
       <div className="flex flex-wrap gap-[6px]">
         {sim && contrato && c.janela.aberta && (
-          <Botao variante="primaria" onClick={() => onMandar(textoQuitacao({ nome: c.titular?.nome ?? null, contrato: contrato.numero, valorFace: sim.valorNominalTotal, desconto: sim.desconto, valorQuitacao: sim.valorQuitacao, hoje: hojeBrasilISO() }))}>
+          <Botao variante="primaria" onClick={() => onMandar(textoQuitacao({ nome: c.titular?.nome ?? null, contrato: contrato.numero, valorFace: sim.valorNominalTotal, desconto: sim.desconto, valorQuitacao: sim.valorQuitacao, hoje: hojeBrasilISO(), faturasFora: sim.faturasForaDaQuitacao }))}>
             Mandar ao cliente
           </Botao>
         )}

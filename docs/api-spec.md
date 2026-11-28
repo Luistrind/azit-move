@@ -458,6 +458,13 @@ Extrato completo do contrato — todos os eventos financeiros em ordem cronológ
 #### GET `/api/v1/contratos/:id/quitacao`
 Simula valor de quitação antecipada.
 
+> **Implementado como** `POST /api/v1/contratos/:id/quitacao/simular` (simula) e
+> `POST /api/v1/contratos/:id/quitacao` (executa), corpo `{ parcelaIds?: string[] }`. Desde
+> 28/11 (doc 02 §32.12 item 12, opção A) a resposta traz `faturasForaDaQuitacao:
+> [{ faturaId, numero, vencimento, parcelas, valorHoje }]` — fatura AZIT já disponível que fica
+> fora (paga pela página); executar com só ela restando → 422 `so_resta_fatura_pix`; `parcelaIds`
+> com parcela faturada → 422 `parcela_em_fatura_pix_sob_demanda`.
+
 **Query params:** `data_referencia` (default: hoje), `parcelas_ids` (opcional — para quitação parcial)
 
 **Response:**

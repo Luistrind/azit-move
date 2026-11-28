@@ -1,9 +1,21 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { anteciparParcela, anteciparParcelaComponentes, centavosParaReaisString, DIA_MS, fatorValorPorFrequencia, inicioHojeBrasilUTC } from '@azit/utils';
+import { anteciparParcela, anteciparParcelaComponentes, centavosParaReaisString, dataCalendarioUTC, DIA_MS, fatorValorPorFrequencia, inicioHojeBrasilUTC } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { cumprirAcordosSePagos } from './acordo-cumprimento';
 import { CatalogoFonteService, ParametrosCatalogoCompraParcelada } from '../catalogo/catalogo-fonte.service';
+import { ContaFaturaService } from '../faturamento/conta-fatura.service';
+
+// Fatura AZIT já disponível (FECHADA) que fica FORA da quitação (doc 02 §32.12
+// item 12, opção A — decisão Luís 28/11): é paga pela página da fatura, no valor
+// do dia; o contrato encerra quando ela for paga (baixa da conta, §5.2).
+export interface FaturaForaDaQuitacao {
+  faturaId: string;
+  numero: number;
+  vencimento: string; // AAAA-MM-DD
+  parcelas: string[]; // display das parcelas deste contrato nela
+  valorHoje: number | null; // centavos — total da fatura hoje (o da página); null = não consegui calcular
+}
 
 const reais = (c: number) => centavosParaReaisString(c);
 const cent = (d: Prisma.Decimal | null): number =>
@@ -24,6 +36,8 @@ export class QuitacaoService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalogoFonte: CatalogoFonteService,
+    // Valor do dia da fatura que fica de fora (o MESMO da página do cliente).
+    private readonly contaFatura?: ContaFaturaService,
   ) {}
 
   private hojeUTC(): Date {
@@ -37,6 +51,7 @@ export class QuitacaoService {
       where: { id: contratoId },
       select: {
         id: true,
+        contaId: true,
         taxaDescontoQuitacao: true,
         periodicidade: true,
         catalogoVersaoRef: true,
@@ -47,30 +62,45 @@ export class QuitacaoService {
     }
     const where: Prisma.ParcelaWhereInput = { contratoId, status: null, acordoId: null };
     if (parcelaIds?.length) where.id = { in: parcelaIds };
-    const parcelas = await this.prisma.db.parcela.findMany({
+    let parcelas = await this.prisma.db.parcela.findMany({
       where,
       orderBy: { numero: 'asc' },
     });
 
     // Fatura Azit F2 (doc 02 §32.12 item 12): parcela que está numa fatura do
-    // modelo AZIT já disponível (FECHADA) NÃO é antecipada por aqui. A quitação
-    // gravava a fatura como PAGA pelo valor da parcela — por cima do que já tinha
-    // sido pago em parte, sem registrar o pagamento, e a fatura reaparecia em
-    // aberto na página do cliente. Enquanto a baixa própria não existe, a tela
-    // explica o caminho: essa fatura é paga pela página (Pix), no valor do dia.
+    // modelo AZIT já disponível (FECHADA) NÃO é antecipada por aqui — a quitação
+    // gravaria a fatura PAGA por cima do Pix parcial. Opção A (Luís, 28/11): ela
+    // FICA DE FORA — a simulação mostra a fatura e o valor do dia, a quitação leva
+    // as demais e o contrato encerra quando a fatura for paga pela página. Antes
+    // (15/11) a simulação inteira era recusada: com o Pix ligado, quase nenhum
+    // cliente conseguia simular (caso Marcos 202509005, fatura #65).
     const faturaIds = [...new Set(parcelas.map((p) => p.faturaId).filter((x): x is string => !!x))];
     const faturasPix = faturaIds.length
-      ? await this.prisma.db.fatura.findMany({ where: { id: { in: faturaIds }, modeloEncargo: 'AZIT', status: 'FECHADA' }, orderBy: { dataVencimento: 'asc' }, select: { id: true, numero: true } })
+      ? await this.prisma.db.fatura.findMany({ where: { id: { in: faturaIds }, modeloEncargo: 'AZIT', status: 'FECHADA' }, orderBy: { dataVencimento: 'asc' }, select: { id: true, numero: true, dataVencimento: true } })
       : [];
+    let faturasFora: FaturaForaDaQuitacao[] = [];
     if (faturasPix.length && !opts?.avaliacao) {
       const idsPix = new Set(faturasPix.map((f) => f.id));
-      const presas = parcelas.filter((p) => p.faturaId && idsPix.has(p.faturaId)).map((p) => p.display);
-      throw new UnprocessableEntityException({
-        erro: 'parcela_em_fatura_pix_sob_demanda',
-        mensagem:
-          `${presas.length === 1 ? `A parcela ${presas[0]} está` : `As parcelas ${presas.join(', ')} estão`} em fatura já disponível para pagamento por Pix (${faturasPix.map((f) => `#${f.numero}`).join(', ')}). ` +
-          'Essa fatura é paga pela página da fatura, no valor do dia (o que já foi pago em parte é considerado). Depois de paga, antecipe as demais parcelas — ou selecione só as que ainda não entraram em fatura.',
-      });
+      const presas = parcelas.filter((p) => p.faturaId && idsPix.has(p.faturaId));
+      if (parcelaIds?.length) {
+        // Seleção EXPLÍCITA de parcela já faturada: recusa (não é "deixar de fora" em silêncio).
+        const ds = presas.map((p) => p.display);
+        throw new UnprocessableEntityException({
+          erro: 'parcela_em_fatura_pix_sob_demanda',
+          mensagem:
+            `${ds.length === 1 ? `A parcela ${ds[0]} está` : `As parcelas ${ds.join(', ')} estão`} em fatura já disponível para pagamento por Pix (${faturasPix.map((f) => `#${f.numero}`).join(', ')}). ` +
+            'Essa fatura é paga pela página da fatura, no valor do dia (o que já foi pago em parte é considerado).',
+        });
+      }
+      parcelas = parcelas.filter((p) => !(p.faturaId && idsPix.has(p.faturaId)));
+      const hojePorFatura = await this.valorHojeDasFaturas(contrato.contaId, faturasPix.map((f) => f.id));
+      faturasFora = faturasPix.map((f) => ({
+        faturaId: f.id,
+        numero: f.numero,
+        vencimento: dataCalendarioUTC(f.dataVencimento), // coluna de data: dia-calendário gravado em UTC
+        parcelas: presas.filter((p) => p.faturaId === f.id).map((p) => p.display),
+        valorHoje: hojePorFatura.get(f.id) ?? null,
+      }));
     }
 
     // Versão de parâmetros congelada na simulação que originou o contrato
@@ -135,18 +165,34 @@ export class QuitacaoService {
       taxaPS = frac(contrato.taxaDescontoQuitacao);
       crPorParcela = 0;
     }
-    return { contrato, parcelas, taxaCR, taxaPS, crPorParcela, cat };
+    return { contrato, parcelas, taxaCR, taxaPS, crPorParcela, cat, faturasFora };
+  }
+
+  // Total de hoje de cada fatura AZIT pelo motor da conta — o número da página.
+  private async valorHojeDasFaturas(contaId: string, ids: string[]): Promise<Map<string, number>> {
+    const r = new Map<string, number>();
+    if (!this.contaFatura || !ids.length) return r;
+    try {
+      const conta = await this.contaFatura.carregar(contaId);
+      for (const x of this.contaFatura.projetar(conta).faturas) if (ids.includes(x.id)) r.set(x.id, x.totalHoje);
+    } catch {
+      /* sem o valor do dia a simulação segue; a tela manda conferir na página */
+    }
+    return r;
   }
 
   async simular(contratoId: string, parcelaIds?: string[], opts?: { avaliacao?: boolean }) {
-    const { contrato, parcelas, taxaCR, taxaPS, crPorParcela, cat } = await this.carregar(contratoId, parcelaIds, opts);
+    const { contrato, parcelas, taxaCR, taxaPS, crPorParcela, cat, faturasFora } = await this.carregar(contratoId, parcelaIds, opts);
     const hoje = this.hojeUTC();
 
-    // Liquidação TOTAL = todas as parcelas em aberto do contrato estão na seleção.
+    // Liquidação TOTAL = todas as parcelas em aberto do contrato estão na seleção
+    // — as da fatura que fica de fora (opção A) contam como incluídas: o contrato
+    // encerra quando ela for paga, e as isenções da liquidação valem.
     const totalEmAberto = await this.prisma.db.parcela.count({
       where: { contratoId, status: null, acordoId: null },
     });
-    const liquidacaoTotal = parcelas.length === totalEmAberto;
+    const foraDaQuitacao = faturasFora.reduce((n, f) => n + f.parcelas.length, 0);
+    const liquidacaoTotal = parcelas.length > 0 && parcelas.length + foraDaQuitacao === totalEmAberto;
 
     let valorNominalTotal = 0;
     let valorQuitacao = 0;
@@ -210,6 +256,7 @@ export class QuitacaoService {
     return {
       fonte: cat ? ('catalogo' as const) : ('parametros' as const),
       liquidacaoTotal,
+      faturasForaDaQuitacao: faturasFora,
       comissaoIsentada,
       protecaoIsentada,
       parcelas: detalhe,
@@ -221,6 +268,12 @@ export class QuitacaoService {
 
   async quitar(contratoId: string, parcelaIds?: string[], usuarioId?: string) {
     const sim = await this.simular(contratoId, parcelaIds);
+    if (sim.parcelas.length === 0 && sim.faturasForaDaQuitacao.length) {
+      throw new UnprocessableEntityException({
+        erro: 'so_resta_fatura_pix',
+        mensagem: `Só resta a fatura ${sim.faturasForaDaQuitacao.map((f) => `#${f.numero}`).join(', ')}, já disponível para pagamento por Pix — ela é paga pela página da fatura, e o contrato encerra quando for paga.`,
+      });
+    }
     if (sim.parcelas.length === 0) {
       throw new UnprocessableEntityException({
         erro: 'nada_a_quitar',
@@ -269,6 +322,7 @@ export class QuitacaoService {
           valorNominalTotal: sim.valorNominalTotal,
           valorQuitacao: sim.valorQuitacao,
           parcelas: sim.parcelas.map((p) => p.id),
+          faturasForaDaQuitacao: sim.faturasForaDaQuitacao.map((f) => ({ numero: f.numero, parcelas: f.parcelas, valorHoje: f.valorHoje })),
         },
       },
     });

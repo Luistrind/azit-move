@@ -125,9 +125,13 @@ export function textoNovacao(p: { nome: string | null; prazoMeses: number | null
   };
 }
 
-export function textoQuitacao(p: { nome: string | null; contrato: string; valorFace: number; desconto: number; valorQuitacao: number; hoje: string }): Mensagem {
+// faturasFora: fatura já disponível para Pix que NÃO entra na quitação (doc 02
+// §32.12 item 12, opção A) — o cliente paga pelo link da fatura, à parte.
+export function textoQuitacao(p: { nome: string | null; contrato: string; valorFace: number; desconto: number; valorQuitacao: number; hoje: string; faturasFora?: { numero: number; valorHoje: number | null }[] }): Mensagem {
+  const fora = p.faturasFora ?? [];
+  const foraTexto = fora.map((f) => `a fatura #${f.numero}${f.valorHoje !== null ? ` (${formatCurrency(f.valorHoje)} hoje)` : ''}`).join(' e ');
   const linhas = [
-    `${ola(p.nome)} Para quitar seu contrato hoje o valor é *${formatCurrency(p.valorQuitacao)}*.`,
+    `${ola(p.nome)} Para quitar seu contrato hoje o valor é *${formatCurrency(p.valorQuitacao)}*${fora.length ? `, mais ${foraTexto}, que você paga pelo link da fatura` : ''}.`,
     p.desconto > 0 ? `Já está com ${formatCurrency(p.desconto)} de desconto por antecipar as parcelas que ainda vão vencer.` : '',
     `Esse valor vale para pagamento hoje (${dia(p.hoje)}).`,
   ].filter(Boolean);
@@ -141,8 +145,9 @@ export function textoQuitacao(p: { nome: string | null; contrato: string; valorF
         { rotulo: 'Contrato', valor: p.contrato },
         { rotulo: 'Parcelas em aberto (valor de face)', valor: formatCurrency(p.valorFace) },
         { rotulo: 'Desconto por antecipar', valor: formatCurrency(p.desconto) },
+        ...fora.map((f) => ({ rotulo: `Fatura #${f.numero} (paga pelo link da fatura)`, valor: f.valorHoje !== null ? formatCurrency(f.valorHoje) : 'ver no link' })),
       ],
-      observacoes: [`Valor para pagamento em ${dia(p.hoje)}.`],
+      observacoes: [`Valor para pagamento em ${dia(p.hoje)}.`, ...(fora.length ? ['A fatura já disponível não entra na quitação: é paga pelo link dela. O contrato encerra quando ela for paga.'] : [])],
     },
   };
 }

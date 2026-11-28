@@ -4384,13 +4384,24 @@ Nada disso altera a régua, o bloqueio (Regra 6) ou a POP; só o **link** que va
       `AlocacaoPagamento` nos itens da parcela, **soma** ao `valorPago` e a fatura só vira PAGA
       quando o motor zerar — fatura com parcela de outro contrato continua em aberto pelo resto. Na
       ficha, o pagamento aparece como "Quitado pela indenização do sinistro".
-    - **Quitação antecipada — recusa provisória (Regra 12).** Parcela que está em fatura AZIT já
-      disponível (FECHADA) **não é antecipada**: a operação é recusada (422
-      `parcela_em_fatura_pix_sob_demanda`) com a explicação na tela — essa fatura é paga pela página,
-      no valor do dia; depois, antecipam-se as demais. Parcelas que ainda não entraram em fatura
-      seguem como antes. **Falta decidir e construir** a baixa própria da quitação nessa fatura
-      (pagamento registrado com origem própria, e se o desconto de antecipação vale para parcela já
-      faturada). Como a quitação não mexe em fatura AZIT em aberto, ela não cancela Pix.
+    - **Quitação antecipada — a fatura já disponível fica DE FORA (opção A, decisão Luís
+      2026-11-28).** Parcela que está em fatura AZIT já disponível (FECHADA) **não é antecipada**:
+      a quitação não grava fatura PAGA por cima de Pix parcial. Até 28/11 a recusa (422) valia já na
+      **simulação**, e a tela não deixava escolher parcelas — com o Pix ligado (22/11), quase
+      nenhum cliente conseguia nem simular (caso Marcos 202509005, fatura #65). Agora:
+      - a simulação e a quitação **deixam essa fatura de fora** e levam as demais parcelas; a
+        resposta traz `faturasForaDaQuitacao` (número, vencimento, parcelas e o **valor de hoje**
+        pelo motor da conta — o mesmo da página);
+      - a tela (contrato e aba Quitação das Conversas, inclusive a mensagem ao cliente) mostra a
+        fatura à parte: "paga pelo link da fatura, no valor do dia";
+      - conta como **liquidação total** (isenções do Catálogo valem) quando tudo o que está em
+        aberto é antecipado ou está nessa fatura; o contrato **encerra quando a fatura for paga**
+        (a baixa da conta encerra o contrato sem parcela em aberto, §5.2);
+      - se só resta a fatura, quitar é recusado (422 `so_resta_fatura_pix`) e a tela só mostra o
+        caminho (sem botão de confirmar); seleção **explícita** de parcela faturada (via API)
+        continua recusada (422 `parcela_em_fatura_pix_sob_demanda`).
+      A opção B (a fatura entrar na quitação, com baixa própria e desconto na parcela já faturada)
+      **não foi adotada**. Como a quitação não mexe em fatura AZIT em aberto, ela não cancela Pix.
     - **Pix ativos:** acordo, novação, rescisão e sinistro, ao efetivar, tiram a validade de
       **todas** as intenções ativas da conta (SUBSTITUIDA) e mandam o cancelamento no gateway para a
       fila. Pix já pago continua sendo aceito ("o dinheiro manda").

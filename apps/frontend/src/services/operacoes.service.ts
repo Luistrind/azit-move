@@ -444,6 +444,17 @@ export interface SimulacaoQuitacao {
   valorNominalTotal: number;
   valorQuitacao: number;
   desconto: number;
+  // Fatura AZIT já disponível que fica FORA da quitação (doc 02 §32.12 item 12,
+  // opção A): paga pela página da fatura; o contrato encerra quando ela for paga.
+  faturasForaDaQuitacao?: FaturaForaDaQuitacao[];
+}
+
+export interface FaturaForaDaQuitacao {
+  faturaId: string;
+  numero: number;
+  vencimento: string; // AAAA-MM-DD
+  parcelas: string[];
+  valorHoje: number | null; // centavos — o da página da fatura hoje
 }
 
 export const operacoesService = {
