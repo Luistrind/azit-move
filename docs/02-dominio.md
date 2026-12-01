@@ -4747,3 +4747,135 @@ operador (§32.7).
 | 7 | Lembrete na lista | todos entram e o lembrete sobe a conversa, com o filtro "Só quem respondeu" (**decidido**) |
 | 8 | Prazos da simulação de compra (26/11, pós-produção) | 36, 48 e 60 meses; o painel saía com 6 a 48 e não deixava 60 (**decidido**, §34.4) |
 | 9 | Marcar conversa como não lida (26/11) | sim, no topo da conversa; a última recebida volta a não lida, só no sistema (**decidido**, §34.2) |
+
+---
+
+## 35. Notificação extrajudicial e protesto (decisões Luís, 2026-12-01)
+
+> **Contexto.** Para entrar com a busca e apreensão, a Azit precisa antes **protestar** a dívida
+> na CENPROT (central de protestos, pesquisaprotesto.com.br), com o certificado digital do CNPJ —
+> acesso criado pelo Luís em 18/11. A advogada (VNB Advogados) passou o roteiro em 18/11, com o
+> anexo do protesto do João Gabriel (contrato 2026030012) como modelo. Até aqui tudo era feito à
+> mão: a notificação da Elizabete (contrato 2026080001, 30/11) saiu com um campo sem preencher
+> ("Cláusulas [NÚMEROS DAS CLÁUSULAS]"), com cláusulas trocadas (3.6 e 7.4 no lugar de 3.2 e 8.x)
+> e com o e-mail errado. O Luís quer que o sistema faça a notificação e o protesto de **todos** os
+> clientes que se enquadram.
+
+### 35.1 A notificação extrajudicial é o início da recuperação — não é rescisão
+
+- A notificação **não rescinde** o contrato. Rescisão só quando o carro volta para a Azit (§29.2 e
+  §29.3); até lá o contrato segue **Ativo** e as parcelas **continuam vencendo** e somando dívida
+  (ex.: João Gabriel, notificado em 19/08, ainda não rescindido porque o carro não foi recuperado).
+- Ela nasce do **"Iniciar recuperação"** (§29.1), que já existe e grava `recuperacaoIniciadaEm`:
+  iniciar a recuperação passa a gerar a notificação. Contrato já em recuperação ganha o botão
+  **"Gerar notificação"** na ficha do contrato. Nada de campo paralelo: a notificação é um registro
+  ligado ao contrato, e a recuperação continua sendo o carimbo do §29.1.
+- **O sistema gera** o PDF a partir de um modelo próprio, com os dados do contrato (partes, veículo,
+  número e data do contrato), semanas de atraso e **débito atualizado** no dia (tudo o que venceu e
+  não foi pago — parcelas e reembolsos — mais o encargo de atraso calculado pela função única de
+  `@azit/utils`, Regra 16). As **cláusulas citadas saem do modelo de contrato do sistema**
+  (parcelas 3.2; penalidades por atraso 3.6; inadimplência 8.1; bloqueio e retomada 8.3; vencimento
+  antecipado e resolução 8.4 e 8.4.1; penalidades 12.1 e 12.3) — nunca digitadas.
+  *Placeholder funcional (Regra 12):* o texto parte da notificação usada pela Azit em 30/11,
+  corrigida; **a advogada valida o modelo** antes do primeiro envio real. Contrato migrado do
+  legado usa a mesma numeração (o contrato do João Gabriel, SuperSign, confere); se aparecer
+  contrato com outra numeração, a notificação avisa e não sai.
+- **Assinatura:** ZapSign, só pela Azit — o signatário da Azit de **Configuração › Assinatura
+  digital** (hoje João Pedro). Sem testemunhas.
+- **Envio**, depois de assinada, pelos canais oficiais da cláusula 1.1 do contrato:
+  - **WhatsApp** com o modelo aprovado pela Meta `azit_notificacao_extrajudicial` (Utilidade,
+    cabeçalho documento com o PDF; {{1}} primeiro nome, {{2}} número do contrato, {{3}} placa) —
+    enviado para análise em 01/12/2026;
+  - **e-mail** do cadastro do titular, com o mesmo PDF.
+- **Registro** (`NotificacaoExtrajudicial`): contrato, data de referência, valor e semanas de atraso
+  informados, PDF gerado, documento ZapSign, assinada em, enviada por WhatsApp em / por e-mail em
+  (com o retorno de cada canal), quem gerou — auditado (`notificacao_gerada`,
+  `notificacao_assinada`, `notificacao_enviada`). A ficha do contrato lista as notificações para
+  baixar; a régua mostra o selo **"Notificado em dd/mm"**.
+- **Notificação feita fora do sistema** (as que já foram enviadas, como a da Elizabete): o operador
+  **registra** com o PDF e a data de envio. Ela vale para o protesto igual à gerada.
+
+### 35.2 Quem pode ser protestado
+
+Entra na lista **"Para protestar"** o contrato que, no dia:
+
+1. está **Ativo** (não rescindido) e tem uma **notificação extrajudicial** enviada ou registrada;
+2. tem parcela vencida e não paga há **31 dias ou mais** — constante única
+   `DIAS_PROTESTO_DISPONIVEL = 31` em `@azit/utils` (casa com a cláusula 8.4: inadimplência acima de
+   30 dias);
+3. **não pagou nenhuma parcela que venceu depois dela.** Quem está no modelo antigo de fatura, paga a
+   semana mais recente e deixa a antiga para trás, **não entra** — está pagando, só carrega um
+   atraso velho.
+
+A régua mostra o caso; a lista explica por que cada contrato está nela (dias de atraso da mais
+antiga, data da notificação).
+
+### 35.3 O que se protesta
+
+- **Tudo o que venceu até a data da notificação** e não foi pago: parcelas **e** reembolsos/itens
+  cobrados junto (cláusula 3.5) — num protesto só, não semana a semana. O que vencer depois fica
+  para um **protesto novo**, que pede uma notificação nova.
+- Parcela ou item que já entrou num protesto não entra de novo.
+- **Campos da CENPROT**, prontos na tela para copiar:
+  - **Valor** = soma, em valor de face, do que entrou;
+  - **Data de emissão** = data de celebração do contrato;
+  - **Data de vencimento** = vencimento da última parcela incluída.
+
+### 35.4 Demonstrativo de débito
+
+Página gerada pelo sistema, no padrão do demonstrativo do João Gabriel:
+
+- credor (Azit, CNPJ) e devedor (nome, CPF); título (contrato nº, data de emissão); valor total do
+  contrato e da parcela;
+- tabela do que entra no protesto (nº, vencimento, valor de face, situação) e o **valor a
+  protestar**;
+- **atualização** até a data do demonstrativo: multa e juros do contrato (cláusula 3.6), pela função
+  única de encargo — informação, o título continua no valor de face;
+- conciliação com o histórico de pagamentos; local e data;
+- **assinado pela Azit na ZapSign** (mesmo signatário da notificação). O anexo só sai depois da
+  assinatura.
+
+### 35.5 O anexo único (ordem da advogada)
+
+Um PDF, nesta ordem — mesma mecânica do dossiê do §30 (páginas geradas + PDFs juntados), sem
+capa e sem capturas de WhatsApp:
+
+1. contrato de compra e venda **assinado** (ZapSign ou PDF do legado, como no §30);
+2. contrato social da Azit (**Configuração › Documentos da empresa**);
+3. demonstrativo de débito **assinado** (§35.4);
+4. histórico de pagamentos do contrato (o mesmo do §30);
+5. notificação extrajudicial (§35.1);
+6. **CRLV** em nome da Azit (documentos do veículo, tipo `crlv`).
+
+Procuração não entra (o protesto é em nome da Azit). Faltou peça (sem contrato assinado, sem
+contrato social, sem CRLV): o anexo **não é gerado** e a tela diz o que falta e onde subir.
+
+### 35.6 Andamento do protesto
+
+`Protesto` por contrato: itens incluídos, valor, datas da CENPROT, anexo gerado, demonstrativo
+(documento ZapSign) e situação:
+
+- **A enviar** — anexo pronto, aguardando o envio na CENPROT (feito pelo Luís, com o certificado);
+- **Enviado** — o operador marca, com data e protocolo da CENPROT;
+- **Protestado** — o cartório lavrou o protesto;
+- **Pago no cartório** / **Cancelado** — encerram.
+
+Cada mudança é auditada. *Provisório (Regra 12):* o envio à CENPROT é manual pela tela dela; envio
+por integração, baixa do pagamento feito no cartório e a carta de anuência para cancelar protesto
+quando o cliente paga direto à Azit ficam **a definir** — por enquanto o operador registra.
+
+### 35.7 Telas
+
+- **Régua:** selos "Notificado em dd/mm" e "Protestado"; ação "Gerar notificação" junto do
+  "Iniciar recuperação".
+- **Protestos** (menu de cobrança): abas **Para protestar** (com o motivo de cada um),
+  **A enviar / Enviados** e **Protestados**; em cada linha, os três campos da CENPROT, o anexo
+  para baixar e a troca de situação.
+- **Ficha do contrato:** bloco "Recuperação e protesto" com notificações e protestos.
+
+### 35.8 Primeiro caso e pendências
+
+- **Primeiro caso: Elizabete** (contrato 2026080001, HB20S SJD1G12): notificação feita fora do
+  sistema em 30/11 → registrada; protesto com o que venceu até 30/11.
+- Pendências: modelo da notificação validado pela advogada; aprovação da Meta do
+  `azit_notificacao_extrajudicial`; itens provisórios do §35.6.
