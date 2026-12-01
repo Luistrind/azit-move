@@ -76,4 +76,13 @@ describe('FotoCarteiraService — foto do início do mês (doc 02 §27.12)', () 
     await expect(m.service.tirarFoto('2026-12', { refazer: true })).resolves.toMatchObject({ criada: true, faturas: 2 });
     expect(m.fotos).toHaveLength(1);
   });
+
+  it('foto que faltou no dia 1 é tirada ao subir até o dia 3 — depois disso o mês fica sem foto (dezembro/2026)', async () => {
+    const m = montar();
+    await expect(m.service.tirarSeAtrasada('2026-12-04')).resolves.toBeNull();
+    expect(m.db.fotoCarteira.create).not.toHaveBeenCalled();
+    await expect(m.service.tirarSeAtrasada('2026-12-01')).resolves.toMatchObject({ criada: true, faturas: 1 });
+    await expect(m.service.tirarSeAtrasada('2026-12-02')).resolves.toMatchObject({ criada: false }); // já existe: não mexe
+    expect(m.db.fotoCarteira.create).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import {
@@ -39,8 +39,14 @@ export interface ComparacaoFoto {
   };
 }
 
+// Foto que não saiu no dia 1 (sistema fora do ar ou versão ainda não publicada,
+// caso de dezembro/2026) é tirada AO SUBIR, se ainda for o começo do mês — até
+// este dia. Depois disso o mês fica sem foto: uma foto do meio do mês não é "o
+// início". A tela mostra o instante exato da foto (decisão Luís, 01/12/2026).
+export const DIA_LIMITE_FOTO_ATRASADA = 3;
+
 @Injectable()
-export class FotoCarteiraService {
+export class FotoCarteiraService implements OnApplicationBootstrap {
   private readonly logger = new Logger(FotoCarteiraService.name);
 
   constructor(
@@ -65,6 +71,20 @@ export class FotoCarteiraService {
   @Cron('0 6 1 * *', { timeZone: FUSO_NEGOCIO })
   async cronFotoRetry(): Promise<void> {
     await this.tirarAgendada();
+  }
+
+  // Ao subir: foto do mês que faltou, em segundo plano (não segura a subida).
+  onApplicationBootstrap(): void {
+    void this.tirarSeAtrasada().catch((e) => this.logger.error(`foto atrasada da carteira falhou: ${(e as Error).message}`));
+  }
+
+  async tirarSeAtrasada(hoje: string = dataHojeBrasil()): Promise<{ criada: boolean; faturas: number; tiradaEm: string } | null> {
+    const dia = Number(hoje.slice(8, 10));
+    if (dia > DIA_LIMITE_FOTO_ATRASADA) return null;
+    const mes = hoje.slice(0, 7);
+    const r = await this.tirarFoto(mes);
+    if (r.criada) this.logger.warn(`foto da carteira de ${mes} tirada ao subir (atrasada, dia ${dia}): ${r.faturas} fatura(s)`);
+    return r;
   }
 
   private async tirarAgendada(): Promise<void> {

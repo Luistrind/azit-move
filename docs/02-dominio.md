@@ -3270,7 +3270,11 @@ Luís não conseguia comparar "como comecei o mês" com "como terminei". Pedido:
 dinâmica e ganhar a foto do início.
 
 - **Uma foto por mês**, tirada **no dia 1 à 0h** (America/Sao_Paulo, Regra 15), com nova
-  tentativa às 6h do mesmo dia se a primeira não rodou. A foto guarda **fatura a fatura** as
+  tentativa às 6h do mesmo dia se a primeira não rodou. **Foto atrasada (decisão Luís, 01/12):**
+  se o sistema estava fora do ar no dia 1 (ou a versão ainda não estava publicada — caso de
+  dezembro/2026), a foto é tirada **ao subir**, desde que seja até o **dia 3** do mês; depois disso o
+  mês fica sem foto (foto do meio do mês não é "o início"). A tela sempre mostra o instante exato
+  da foto ("foto de 01/12 14:32"). A foto guarda **fatura a fatura** as
   faturas que vencem no mês, com status, vencimento, valor e itens daquele momento
   (`fotos_carteira` / `fotos_carteira_faturas`). É foto: nunca é recalculada nem corrigida depois.
 - **Começa agora**: novembro/2026 fica **sem foto do início** (o sistema não sabe como as faturas
