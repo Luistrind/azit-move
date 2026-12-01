@@ -1224,6 +1224,8 @@ model ContratoCredito {
   rescisoes         RescisaoContrato[] // rescisão por inadimplência (doc 02 §29)
   custosRecuperacao LancamentoCustoAtivo[] @relation("CustosRecuperacao") // custos da recuperação (doc 02 §29.3)
   dossies           DossieContrato[] // dossiê para judicialização (doc 02 §30)
+  notificacoesExtrajudiciais NotificacaoExtrajudicial[] // doc 02 §35.1
+  protestos         Protesto[] // protesto na CENPROT (doc 02 §35)
   vinculosPapel     VinculoPapel[]
   lancamentos       LancamentoConta[]
   propostaOrigem    Proposta?        @relation("PropostaContrato")
@@ -3275,4 +3277,81 @@ model FotoCarteiraFatura {
 
   @@index([fotoId])
   @@map("fotos_carteira_faturas")
+}
+
+// Notificação extrajudicial (doc 02 §35.1, decisões Luís 01/12/2026): início da
+// recuperação — NÃO rescinde. F1: registrada pelo operador (feita fora do
+// sistema); a geração pelo sistema (ZapSign + WhatsApp) é a fase seguinte.
+model NotificacaoExtrajudicial {
+  id              String    @id @default(cuid())
+  contratoId      String
+  origem          String    @default("registrada") // registrada | gerada
+  dataNotificacao DateTime  @db.Date // data da notificação = corte do protesto (§35.3)
+  enviadaEm       DateTime? @db.Date
+  arquivoRef      String
+  arquivoNome     String
+  observacao      String?
+  criadoPor       String
+
+  contrato  ContratoCredito @relation(fields: [contratoId], references: [id])
+  protestos Protesto[]
+
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  @@index([contratoId])
+  @@map("notificacoes_extrajudiciais")
+}
+
+enum SituacaoProtesto {
+  AGUARDANDO_ASSINATURA // demonstrativo na ZapSign
+  AGUARDANDO_DOCUMENTOS // assinado, mas falta peça do anexo (ex.: CRLV)
+  A_ENVIAR // anexo pronto para subir na CENPROT
+  ENVIADO
+  PROTESTADO
+  PAGO_CARTORIO
+  CANCELADO
+}
+
+// Protesto na CENPROT (doc 02 §35.3–§35.6): tudo o que venceu até a data da
+// notificação, num título só. Itens e números congelados na preparação.
+model Protesto {
+  id                       String           @id @default(cuid())
+  contratoId               String
+  notificacaoId            String
+  situacao                 SituacaoProtesto @default(AGUARDANDO_ASSINATURA)
+  dataCorte                DateTime         @db.Date
+  dataEmissao              DateTime         @db.Date // celebração do contrato
+  dataVencimento           DateTime         @db.Date // última parcela incluída
+  valor                    Decimal          @db.Decimal(12, 2) // valor de face
+  parcelaIds               String[]
+  itens                    Json // [{ parcelaId, contrato, item, vencimento, valor }] centavos
+  atualizacao              Json // { data, multa, atualizacao, total } centavos — informação
+  demonstrativoRef         String
+  demonstrativoDocToken    String?
+  demonstrativoSignatarios Json?
+  demonstrativoSimulado    Boolean          @default(false)
+  demonstrativoAssinadoRef String?
+  demonstrativoAssinadoEm  DateTime?
+  anexoRef                 String?
+  anexoPaginas             Int?
+  anexoGeradoEm            DateTime?
+  faltas                   Json? // peças que faltam para o anexo
+  protocoloCenprot         String?
+  enviadoEm                DateTime?        @db.Date
+  protestadoEm             DateTime?        @db.Date
+  encerradoEm              DateTime?        @db.Date
+  observacao               String?
+  criadoPor                String
+
+  contrato    ContratoCredito          @relation(fields: [contratoId], references: [id])
+  notificacao NotificacaoExtrajudicial @relation(fields: [notificacaoId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([contratoId])
+  @@index([situacao])
+  @@index([demonstrativoDocToken])
+  @@map("protestos")
 }

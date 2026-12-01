@@ -61,3 +61,14 @@ export async function juntarPdfs(partes: Buffer[], rodape: string): Promise<{ pd
   const bytes = await saida.save();
   return { pdf: Buffer.from(bytes), paginas: total };
 }
+
+// Junção sem rodapé (anexo do protesto, doc 02 §35.5: as peças vão ao cartório
+// como são, sem carimbo nosso por cima).
+export async function juntarSimples(partes: Buffer[]): Promise<{ pdf: Buffer; paginas: number }> {
+  const saida = await PDFDocument.create();
+  for (const parte of partes) {
+    const doc = await PDFDocument.load(parte, { ignoreEncryption: true });
+    for (const pg of await saida.copyPages(doc, doc.getPageIndices())) saida.addPage(pg);
+  }
+  return { pdf: Buffer.from(await saida.save()), paginas: saida.getPageCount() };
+}

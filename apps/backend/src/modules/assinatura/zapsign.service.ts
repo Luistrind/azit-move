@@ -17,6 +17,9 @@ export interface SignatarioEntrada {
   // F1.1 (doc 02 §21): a ZapSign dispara o link por WhatsApp (consome créditos
   // de WhatsApp do plano). Sem telefone, cai no link manual do operador.
   envioWhatsapp?: boolean;
+  // Qualificação exibida na ZapSign quando não é a do contrato (ex.: o
+  // demonstrativo do protesto é assinado pela Azit como "credora" — §35.4).
+  qualificacao?: string;
 }
 
 export interface SignatarioCriado {
@@ -80,28 +83,64 @@ export class ZapSignService {
         // E-mails da ZapSign desligados — o canal oficial é o WhatsApp (F1.1);
         // o link manual do operador permanece como fallback.
         disable_signer_emails: true,
-        signers: ordenados.map((s) => ({
-          name: s.nome,
-          ...(s.email ? { email: s.email } : { blank_email: true }),
-          ...(s.telefone ? { phone_country: '55', phone_number: s.telefone } : { blank_phone: true }),
-          // Placeholder F1: autenticação grátis — assinatura na tela + CPF.
-          auth_mode: 'assinaturaTela',
-          ...(s.cpf ? { require_cpf: true, cpf: s.cpf } : {}),
-          qualification:
-            s.papel === 'azit' ? 'vendedora'
-            : s.papel.startsWith('testemunha') ? 'testemunha'
-            : s.papel === 'garantidor' ? 'garantidor'
-            : s.papel === 'solidario' ? 'comprador solidário'
-            : 'comprador',
-          external_id: s.papel,
-          order_group: s.ordem,
-          send_automatic_email: false,
-          // F1.1: disparo automático do link por WhatsApp pela ZapSign.
-          send_automatic_whatsapp: !!(s.envioWhatsapp && s.telefone),
-          lock_name: true,
-        })),
+        signers: this.signersApi(ordenados),
       }),
     });
+    return this.lerCriado(resp, ordenados);
+  }
+
+  // Documento a partir de um PDF pronto (base64_pdf) — demonstrativo do protesto
+  // (doc 02 §35.4): o sistema desenha o PDF; a ZapSign só colhe a assinatura.
+  async criarDocumentoPdf(params: {
+    nome: string;
+    pdf: Buffer;
+    externalId: string;
+    pasta: string; // ex.: '/protestos/'
+    signatarios: SignatarioEntrada[];
+  }): Promise<DocumentoCriado> {
+    if (!this.configurado) return this.simulado(params);
+    const ordenados = [...params.signatarios].sort((a, b) => a.ordem - b.ordem);
+    const resp = await fetch(`${this.baseUrl}/docs/`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.apiToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: params.nome,
+        base64_pdf: params.pdf.toString('base64'),
+        external_id: params.externalId,
+        lang: 'pt-br',
+        folder_path: params.pasta,
+        signature_order_active: true,
+        disable_signer_emails: true,
+        signers: this.signersApi(ordenados),
+      }),
+    });
+    return this.lerCriado(resp, ordenados);
+  }
+
+  private signersApi(ordenados: SignatarioEntrada[]) {
+    return ordenados.map((s) => ({
+      name: s.nome,
+      ...(s.email ? { email: s.email } : { blank_email: true }),
+      ...(s.telefone ? { phone_country: '55', phone_number: s.telefone } : { blank_phone: true }),
+      // Placeholder F1: autenticação grátis — assinatura na tela + CPF.
+      auth_mode: 'assinaturaTela',
+      ...(s.cpf ? { require_cpf: true, cpf: s.cpf } : {}),
+      qualification: s.qualificacao ??
+        (s.papel === 'azit' ? 'vendedora'
+        : s.papel.startsWith('testemunha') ? 'testemunha'
+        : s.papel === 'garantidor' ? 'garantidor'
+        : s.papel === 'solidario' ? 'comprador solidário'
+        : 'comprador'),
+      external_id: s.papel,
+      order_group: s.ordem,
+      send_automatic_email: false,
+      // F1.1: disparo automático do link por WhatsApp pela ZapSign.
+      send_automatic_whatsapp: !!(s.envioWhatsapp && s.telefone),
+      lock_name: true,
+    }));
+  }
+
+  private async lerCriado(resp: Response, ordenados: SignatarioEntrada[]): Promise<DocumentoCriado> {
     if (!resp.ok) {
       const corpo = await resp.text();
       throw new Error(`ZapSign respondeu HTTP ${resp.status}: ${corpo.slice(0, 300)}`);

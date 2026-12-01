@@ -21,6 +21,7 @@ export * from './enums/aprovacao';
 export * from './enums/acesso';
 export * from './enums/faturamento';
 export * from './enums/whatsapp';
+export * from './enums/protesto';
 
 // Entidades
 export * from './entities/titular';

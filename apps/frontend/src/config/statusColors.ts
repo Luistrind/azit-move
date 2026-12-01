@@ -88,6 +88,17 @@ export const NOVACAO_STATUS_COLORS: Record<string, StatusColor> = {
   Expirada: { bg: 'var(--danger-bg)', fg: 'var(--danger-fg)' },
 };
 
+// Protesto na CENPROT (doc 02 §35.6) — chaves = rótulos de SituacaoProtesto (@azit/types).
+export const PROTESTO_SITUACAO_COLORS: Record<string, StatusColor> = {
+  'Aguardando assinatura': { bg: 'var(--surface-input)', fg: 'var(--text-label)' },
+  'Faltam documentos': { bg: 'var(--warn-bg)', fg: 'var(--warn-fg)' },
+  'A enviar': { bg: 'var(--info-bg)', fg: 'var(--info-fg)' },
+  Enviado: { bg: 'var(--info-bg)', fg: 'var(--info-fg)' },
+  Protestado: { bg: 'var(--violet-bg)', fg: 'var(--violet-fg)' },
+  'Pago no cartório': { bg: 'var(--ok-bg)', fg: 'var(--ok-fg)' },
+  Cancelado: { bg: 'var(--surface-input)', fg: 'var(--text-muted)' },
+};
+
 // Status de Ativo (estoque, Bloco 7) — Doc 2 §4.4.
 export const ATIVO_STATUS_COLORS: Record<string, StatusColor> = {
   Disponível: { bg: 'var(--ok-bg)', fg: 'var(--ok-fg)' },

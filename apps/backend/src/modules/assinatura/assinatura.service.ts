@@ -22,6 +22,17 @@ import { ZapSignService, SignatarioEntrada } from './zapsign.service';
 // desenho; substituível por S3 na decisão 5).
 const UPLOADS_DIR = join(process.cwd(), 'uploads', 'assinaturas');
 
+// Evento do webhook da ZapSign (o que o processamento usa).
+export interface EventoZapSign {
+  event_type?: string;
+  token?: string; // docToken
+  external_id?: string; // contratoId (ou "protesto:<id>" nos documentos externos)
+  status?: string;
+  rejected_reason?: string | null;
+  signer_who_signed?: { token?: string };
+  signers?: { token: string; status?: string; signed_at?: string | null; times_viewed?: number; last_view_at?: string | null }[];
+}
+
 interface SignatarioEstado {
   papel: string;
   nome: string;
@@ -73,6 +84,16 @@ export class AssinaturaService implements OnModuleInit {
 
   registrarPosAssinatura(handler: (contratoId: string) => Promise<void>) {
     this.posAssinatura.push(handler);
+  }
+
+  // Documentos da ZapSign que NÃO são o instrumento do contrato (ex.: o
+  // demonstrativo do protesto, doc 02 §35.4). O webhook é um só: quando o token
+  // não é de um DocumentoAssinatura, cada módulo registrado tenta reconhecê-lo
+  // (devolve true quando o documento era dele). Roda na fila — Regra 4.
+  private readonly documentosExternos: ((evento: EventoZapSign) => Promise<boolean>)[] = [];
+
+  registrarDocumentoExterno(handler: (evento: EventoZapSign) => Promise<boolean>) {
+    this.documentosExternos.push(handler);
   }
 
   constructor(
@@ -334,15 +355,7 @@ export class AssinaturaService implements OnModuleInit {
 
   // Processamento do webhook (roda na FILA — Regra 4; idempotente: reenvio da
   // ZapSign com o mesmo evento não duplica efeito).
-  async processarEvento(payload: {
-    event_type?: string;
-    token?: string; // docToken
-    external_id?: string; // contratoId
-    status?: string;
-    rejected_reason?: string | null;
-    signer_who_signed?: { token?: string };
-    signers?: { token: string; status?: string; signed_at?: string | null; times_viewed?: number; last_view_at?: string | null }[];
-  }) {
+  async processarEvento(payload: EventoZapSign) {
     const d = await this.prisma.db.documentoAssinatura.findFirst({
       where: payload.token
         ? { docToken: payload.token }
@@ -352,6 +365,9 @@ export class AssinaturaService implements OnModuleInit {
       include: { contrato: { select: { id: true, numero: true, propostaPacoteId: true } } },
     });
     if (!d) {
+      for (const handler of this.documentosExternos) {
+        if (await handler(payload)) return;
+      }
       this.logger.warn(`Webhook ZapSign para documento desconhecido (token=${payload.token ?? '—'}) — ignorado`);
       return;
     }

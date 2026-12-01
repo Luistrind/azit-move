@@ -132,7 +132,7 @@ export function ModalDossie({ contratoId, numero, onClose, onGerado }: { contrat
         )}
         <div className="grid grid-cols-1 gap-[10px] sm:grid-cols-2">
           <label className="flex flex-col gap-[4px] text-[12px]">
-            <span className="font-semibold" style={{ color: 'var(--text-label)' }}>Notificação extrajudicial (PDF, opcional)</span>
+            <span className="font-semibold" style={{ color: 'var(--text-label)' }}>Notificação extrajudicial (PDF, opcional — sem ela, entra a registrada no contrato)</span>
             <input type="file" accept="application/pdf" disabled={!!etapa} onChange={(e) => setNotificacao(e.target.files?.[0] ?? null)} className="text-[12px]" />
           </label>
           <label className="flex flex-col gap-[4px] text-[12px]">

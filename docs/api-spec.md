@@ -1856,3 +1856,21 @@ têm esses campos (a tela trata como zero).
   `GET /contas/:id/posicao`, `GET /contas/:id/faturas?visao=agora`, `POST /faturas/:id/envios-link`,
   `GET /contas/:id/renegociacao/elegivel`, `POST /contas/:id/renegociacao/simular`, `POST /contas/:id/novacao/simular`
   e `POST /contratos/:id/quitacao/simular`.
+
+---
+
+## Notificação extrajudicial e protesto na CENPROT (doc 02 §35, 01/12/2026)
+
+Área Carteira e cobrança (ou Contratos). Escrita: ADMIN, OPERADOR, DIRETOR. Valores em **centavos**; datas `YYYY-MM-DD`.
+
+- `GET /protestos/para-protestar` → `{ hoje, diasMinimos: 31, lista: [{ contratoId, numero, titularId, titular, veiculo, diasAtraso, maisAntiga, emRecuperacao, notificacao: { id, data } | null, protestoEmAndamento: { id, situacao } | null, etapa: 'falta_notificacao' | 'pronto' | 'em_andamento' }], fora: [{ contratoId, numero, titular, diasAtraso }] }` — `fora` = 31+ dias mas pagou parcela mais recente (§35.2).
+- `GET /contratos/:id/protesto` → `{ podeRegistrarNotificacao, avaliacao: { disponivel, diasAtraso, maisAntiga, pagouMaisRecente, diasMinimos }, notificacoes: [...], protestos: [Protesto] }`.
+- `POST /contratos/:id/notificacoes-extrajudiciais` `{ nome, conteudo (PDF base64), dataNotificacao, enviadaEm?, observacao? }` → mesmo corpo do GET acima. Registra a notificação feita fora do sistema; sem recuperação iniciada, grava `recuperacaoIniciadaEm` (§29.1). 422 `estado_invalido` (não ativo/sem veículo), `nao_e_pdf`, `data_futura`.
+- `GET /notificacoes-extrajudiciais/:id/pdf` → o PDF registrado.
+- `POST /contratos/:id/protestos` `{ notificacaoId }` → `Protesto` em `Aguardando assinatura`: congela os itens (tudo em aberto na conta com vencimento ≤ data da notificação, menos o já protestado), gera o demonstrativo e o envia à ZapSign (signatário da Azit, `external_id = protesto:<id>`). 422 `fora_da_regra`, `protesto_em_andamento`, `sem_notificacao`, `notificacao_usada`, `nada_a_protestar`, `demonstrativo_falhou` (nada fica gravado).
+- `POST /protestos/:id/anexo` → remonta o anexo único (6 peças) depois de corrigir o que faltava; `Faltam documentos` → `A enviar`.
+- `POST /protestos/:id/situacao` `{ situacao: 'ENVIADO' | 'PROTESTADO' | 'PAGO_CARTORIO' | 'CANCELADO', data, protocolo?, observacao? }` → `Protesto`. 422 `transicao_invalida`, `data_futura`.
+- `GET /protestos`, `GET /protestos/:id` → `Protesto`: `{ id, contratoId, contrato: { numero, titularId, titular, placa }, situacao (rótulo), situacaoChave, encerrado, dataCorte, cenprot: { valor, emissao, vencimento }, itens: [{ parcelaId, contrato, item, vencimento, valor }], atualizacao: { data, multa, atualizacao, total }, demonstrativo: { assinadoEm, simulado, linkAssinatura, signatario }, anexo: { paginas, geradoEm } | null, faltas: string[], protocolo, enviadoEm, protestadoEm, encerradoEm, observacao, criadoEm, criadoPor }`.
+- `GET /protestos/:id/demonstrativo`, `GET /protestos/:id/anexo` → PDFs.
+- `POST /dev/protestos/:id/simular-assinatura` (fora de produção; só demonstrativo simulado, sem ZapSign configurada).
+- Webhook: o mesmo `POST /webhooks/zapsign` — documento que não é de contrato é reconhecido pelo protesto (`doc_signed` → baixa o PDF assinado e monta o anexo).

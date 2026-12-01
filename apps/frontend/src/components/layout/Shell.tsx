@@ -22,6 +22,7 @@ const TITULOS: Record<string, { title: string; subtitle: string }> = {
   '/estruturas': { title: 'Estruturas jurídicas', subtitle: 'Capital por rodada de captação' },
   '/configuracoes/usuarios': { title: 'Usuários e permissões', subtitle: 'Acesso por papel e por área' },
   '/regua': { title: 'Régua de Cobrança', subtitle: 'Gestão de inadimplência' },
+  '/protestos': { title: 'Protestos', subtitle: 'Notificação extrajudicial e protesto na CENPROT' },
   '/acordos': { title: 'Renegociações', subtitle: 'Acompanhamento de acordos e novações' },
   '/conversas': { title: 'Conversas do WhatsApp', subtitle: 'Atendimento de clientes e leads pelo WhatsApp da Azit' },
   '/aprovacoes': { title: 'Central de Aprovações', subtitle: 'Solicitações pendentes de alçada' },

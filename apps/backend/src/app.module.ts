@@ -36,6 +36,7 @@ import { ProdutoModule } from './modules/produto/produto.module';
 import { InvestimentoModule } from './modules/investimento/investimento.module';
 import { AssinaturaModule } from './modules/assinatura/assinatura.module';
 import { DossieModule } from './modules/dossie/dossie.module';
+import { ProtestoModule } from './modules/protesto/protesto.module';
 import { FrotaModule } from './modules/frota/frota.module';
 import { MigracaoLegadoModule } from './modules/migracao-legado/migracao-legado.module';
 import { PermissoesModule } from './modules/permissoes/permissoes.module';
@@ -88,6 +89,7 @@ import { RolesGuard } from './common/guards/roles.guard';
     InvestimentoModule,
     AssinaturaModule,
     DossieModule,
+    ProtestoModule,
     WhatsappModule,
   ],
   providers: [

@@ -5,10 +5,10 @@ import { formatCurrency } from '@azit/utils';
 // Só texto e tabelas; as imagens (capturas) entram como data URL. Tudo o que é
 // número vem calculado do service — aqui só se desenha.
 
-const esc = (s: string | null | undefined): string =>
+export const esc = (s: string | null | undefined): string =>
   String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const CSS = `
+export const CSS = `
 :root{--navy:#001029;--accent:#fa8e0d;--bg:#fff;--surface:#fff;--surface-input:#f1f4f8;--border:#e4e9ef;--border-light:#eef1f5;--text:#001029;--text-secondary:#6b7a8c;--text-muted:#9aa7b5;--ok-bg:#eafaf1;--ok-fg:#1f9d5b;--bad-bg:#fdeceb;--bad-fg:#e0413c;--warn-bg:#fef6e9;--warn-fg:#c98a0a}
 *{box-sizing:border-box}
 @page{size:A4;margin:16mm 14mm 18mm 14mm}
@@ -50,11 +50,11 @@ tr.futura td{color:var(--text-muted)}tr.atrasada td.item{color:#b8322e}
 .texto{white-space:pre-wrap;font-size:10.5px;line-height:1.45}
 `;
 
-function pagina(corpo: string, titulo: string): string {
+export function pagina(corpo: string, titulo: string): string {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${CSS}</style></head><body>${corpo}</body></html>`;
 }
 
-const marca = (rodape: string) => `<div class="marca">azit<span>move</span><small>${esc(rodape)}</small></div>`;
+export const marca = (rodape: string) => `<div class="marca">azit<span>move</span><small>${esc(rodape)}</small></div>`;
 
 export interface CabecalhoDossie {
   numero: string;

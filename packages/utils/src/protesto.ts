@@ -1,0 +1,62 @@
+import { diasCalendarioEntre } from './datas';
+
+// Protesto na CENPROT (doc 02 §35, decisões Luís 01/12/2026). Funções PURAS —
+// datas 'YYYY-MM-DD' no fuso do negócio (Regra 15), valores em centavos.
+
+/** Dias de atraso da parcela mais antiga a partir dos quais o contrato pode ser protestado (§35.2; casa com a cláusula 8.4). */
+export const DIAS_PROTESTO_DISPONIVEL = 31;
+
+export interface ParcelaParaProtesto {
+  vencimento: string; // 'YYYY-MM-DD'
+  aberta: boolean; // não paga e não coberta por acordo (status null, sem acordo)
+  paga: boolean; // PAGA, PAGA_EM_ATRASO ou PAGA_ANTECIPADA
+}
+
+export interface AvaliacaoProtesto {
+  disponivel: boolean;
+  diasAtraso: number; // da parcela aberta mais antiga (0 = nada vencido)
+  maisAntiga: string | null; // vencimento da parcela aberta mais antiga
+  pagouMaisRecente: boolean; // pagou alguma parcela que venceu DEPOIS da mais antiga
+}
+
+/**
+ * Entra na lista "Para protestar" (§35.2) quem tem parcela vencida e não paga há
+ * DIAS_PROTESTO_DISPONIVEL dias ou mais E não pagou nenhuma parcela que venceu
+ * depois dela. Quem paga a semana mais recente e deixa a antiga para trás (modelo
+ * antigo de fatura) está pagando — não entra.
+ */
+export function avaliarProtesto(parcelas: ParcelaParaProtesto[], hoje: string): AvaliacaoProtesto {
+  const vencidas = parcelas.filter((p) => p.aberta && p.vencimento < hoje).map((p) => p.vencimento).sort();
+  const maisAntiga = vencidas[0] ?? null;
+  if (!maisAntiga) return { disponivel: false, diasAtraso: 0, maisAntiga: null, pagouMaisRecente: false };
+  const diasAtraso = diasCalendarioEntre(maisAntiga, hoje);
+  const pagouMaisRecente = parcelas.some((p) => p.paga && p.vencimento > maisAntiga);
+  return { disponivel: diasAtraso >= DIAS_PROTESTO_DISPONIVEL && !pagouMaisRecente, diasAtraso, maisAntiga, pagouMaisRecente };
+}
+
+export interface ItemProtestavel {
+  id: string;
+  vencimento: string; // 'YYYY-MM-DD'
+  valor: number; // centavos em aberto (valor de face)
+}
+
+/**
+ * O que entra no protesto (§35.3): tudo o que venceu ATÉ a data da notificação
+ * (inclusive) e continua em aberto, menos o que já está num protesto anterior.
+ * Campos da CENPROT: valor = soma em valor de face; vencimento = o da última
+ * parcela incluída (a emissão é a data do contrato, fora daqui).
+ */
+export function itensDoProtesto<T extends ItemProtestavel>(
+  itens: T[],
+  dataCorte: string,
+  jaProtestados: ReadonlySet<string> = new Set(),
+): { itens: T[]; valor: number; vencimento: string | null } {
+  const dentro = itens
+    .filter((i) => i.vencimento <= dataCorte && i.valor > 0 && !jaProtestados.has(i.id))
+    .sort((a, b) => (a.vencimento === b.vencimento ? 0 : a.vencimento < b.vencimento ? -1 : 1));
+  return {
+    itens: dentro,
+    valor: dentro.reduce((s, i) => s + i.valor, 0),
+    vencimento: dentro.length ? dentro[dentro.length - 1].vencimento : null,
+  };
+}

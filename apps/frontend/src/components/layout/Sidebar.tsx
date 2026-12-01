@@ -47,6 +47,7 @@ const GRUPOS_NAV: GrupoNav[] = [
       { to: '/carteira', label: 'Carteira' },
       { to: '/carteira/clientes', label: 'Clientes da carteira' },
       { to: '/regua', label: 'Régua de cobrança' },
+      { to: '/protestos', label: 'Protestos' },
       { to: '/acordos', label: 'Renegociações' },
       // Migração do legado saiu do menu (16/11, Luís: todas as migrações possíveis já
       // foram feitas). A rota continua: a bancada de um caso migrado segue acessível pelo link.

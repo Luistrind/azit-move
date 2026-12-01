@@ -13,6 +13,7 @@ import { PessoasPage } from './pages/PessoasPage';
 import { EstruturasPage } from './pages/EstruturasPage';
 import { ContratoDetalhePage } from './pages/ContratoDetalhePage';
 import { ReguaPage } from './pages/ReguaPage';
+import { ProtestosPage } from './pages/ProtestosPage';
 import { AcordosPage } from './pages/AcordosPage';
 import { AtendimentoPage } from './pages/AtendimentoPage';
 import { SimulacoesPage } from './pages/SimulacoesPage';
@@ -95,6 +96,7 @@ export const router = createBrowserRouter([
           rota('carteira', <CarteiraPage />, CARTEIRA_COBRANCA),
           rota('carteira/clientes', <CarteiraClientesPage />, CARTEIRA_COBRANCA),
           rota('regua', <ReguaPage />, CARTEIRA_COBRANCA),
+          rota('protestos', <ProtestosPage />, CARTEIRA_COBRANCA),
           rota('acordos', <AcordosPage />, CARTEIRA_COBRANCA),
           rota('conversas', <ConversasPage />, CARTEIRA_COBRANCA),
           rota('migracao-legado', <MigracaoLegadoPage />, CARTEIRA_COBRANCA),

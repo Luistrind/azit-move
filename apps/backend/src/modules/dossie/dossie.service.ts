@@ -124,7 +124,7 @@ export class DossieService {
 
   // --- Contrato assinado: ZapSign → âncora do pacote → PDF do legado → texto ---
 
-  private async pdfDoContrato(contratoId: string, propostaPacoteId: string | null, legadoCasoId: string | null): Promise<{ buffer: Buffer; origem: string } | null> {
+  async pdfDoContrato(contratoId: string, propostaPacoteId: string | null, legadoCasoId: string | null): Promise<{ buffer: Buffer; origem: string } | null> {
     const ler = async (dir: string, ref: string | null | undefined) => {
       if (!ref) return null;
       try { return await fs.readFile(join(dir, ref)); } catch { return null; }
@@ -150,7 +150,7 @@ export class DossieService {
 
   // --- Histórico (mesma fonte da ficha: parcelas + entrada do contrato) ---
 
-  private async dadosHistorico(contratoId: string, cab: CabecalhoDossie): Promise<DadosHistorico> {
+  async dadosHistorico(contratoId: string, cab: CabecalhoDossie): Promise<DadosHistorico> {
     const c = await this.prisma.db.contratoCredito.findFirstOrThrow({
       where: { id: contratoId },
       select: {
@@ -365,6 +365,8 @@ export class DossieService {
       apagar.push(caminho);
     }
     const notificacao = dto.notificacaoId ? await this.lerEntrada(dto.notificacaoId, ['.pdf']) : null;
+    // Sem notificação anexada aqui, entra a última registrada no contrato (doc 02 §35.1) — uma fonte só.
+    const registrada = notificacao ? null : await this.notificacaoRegistrada(c.id);
     const infleet = dto.infleetId ? await this.lerEntrada(dto.infleetId, ['.pdf']) : null;
     if (notificacao) apagar.push(notificacao.caminho);
     if (infleet) apagar.push(infleet.caminho);
@@ -427,9 +429,11 @@ export class DossieService {
       partes.push({ chave: 'comunicacoes', titulo: `Anexo — Comunicações com o cliente (${capturas.length} capturas)`, pdf: Buffer.concat([]) });
       partes[partes.length - 1].pdf = (await juntarSemRodape([capaCom, pagsCom]));
       // 4. Notificação extrajudicial
-      if (notificacao) {
-        const capa = await htmlParaPdf(nav, htmlCapaAnexo(cab, 'Notificação extrajudicial', ['Notificação enviada ao cliente, reproduzida na íntegra nas páginas seguintes.']));
-        partes.push({ chave: 'notificacao', titulo: 'Anexo — Notificação extrajudicial', pdf: await juntarSemRodape([capa, notificacao.buffer]) });
+      const pdfNotificacao = notificacao?.buffer ?? registrada?.buffer ?? null;
+      if (pdfNotificacao) {
+        const linhas = registrada ? [`Notificação de ${registrada.data} registrada no contrato, reproduzida na íntegra nas páginas seguintes.`] : ['Notificação enviada ao cliente, reproduzida na íntegra nas páginas seguintes.'];
+        const capa = await htmlParaPdf(nav, htmlCapaAnexo(cab, 'Notificação extrajudicial', linhas));
+        partes.push({ chave: 'notificacao', titulo: 'Anexo — Notificação extrajudicial', pdf: await juntarSemRodape([capa, pdfNotificacao]) });
       }
       // 5. Infleet
       if (infleet) {
@@ -470,6 +474,16 @@ export class DossieService {
     });
     this.logger.log(`Dossiê ${registro.id} do contrato ${c.numero}: ${resultado.paginas} páginas, ${capturas.length} capturas`);
     return this.mapear({ ...registro, arquivoRef: ref }, c.conta.titular.nome);
+  }
+
+  private async notificacaoRegistrada(contratoId: string): Promise<{ buffer: Buffer; data: string } | null> {
+    const n = await this.prisma.db.notificacaoExtrajudicial.findFirst({ where: { contratoId, deletedAt: null }, orderBy: { dataNotificacao: 'desc' } });
+    if (!n?.arquivoRef) return null;
+    try {
+      return { buffer: await fs.readFile(join(UPLOADS, 'protestos', n.arquivoRef)), data: isoParaBR(dataCalendarioUTC(n.dataNotificacao)) };
+    } catch {
+      return null;
+    }
   }
 
   async listar(contratoId: string) {

@@ -4879,3 +4879,8 @@ quando o cliente paga direto à Azit ficam **a definir** — por enquanto o oper
   sistema em 30/11 → registrada; protesto com o que venceu até 30/11.
 - Pendências: modelo da notificação validado pela advogada; aprovação da Meta do
   `azit_notificacao_extrajudicial`; itens provisórios do §35.6.
+- **Estado (01/12, F1):** construídos o registro da notificação (que grava o início da recuperação),
+  a lista "Para protestar", a preparação (itens congelados, demonstrativo, ZapSign), o anexo único e o
+  andamento — tela **Protestos** (Carteira e cobrança) e bloco "Recuperação e protesto" na ficha do contrato.
+  **Fase seguinte:** notificação GERADA pelo sistema (modelo + ZapSign + envio por WhatsApp/e-mail) e selos
+  na régua.

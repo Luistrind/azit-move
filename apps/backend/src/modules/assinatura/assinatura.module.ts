@@ -15,6 +15,6 @@ import { ZapSignService } from './zapsign.service';
   imports: [ContratoModule, NotificacaoModule, BullModule.registerQueue({ name: QUEUE_NAMES.ASSINATURA_EVENTO })],
   controllers: [AssinaturaController],
   providers: [AssinaturaService, AssinaturaProcessor, ZapSignService],
-  exports: [AssinaturaService],
+  exports: [AssinaturaService, ZapSignService],
 })
 export class AssinaturaModule {}

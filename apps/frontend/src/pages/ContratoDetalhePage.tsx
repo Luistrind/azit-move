@@ -20,6 +20,7 @@ import { reguaService } from '../services/regua.service';
 import { BlocoRescisao, ModalRescisao } from '../components/RescisaoContrato';
 import { CustosRecuperacao } from '../components/CustosRecuperacao';
 import { BlocoDossies, ModalDossie } from '../components/DossieContrato';
+import { BlocoProtesto } from '../components/ProtestoContrato';
 import { usePodeRole, ROLE_OPERACAO, ROLE_REAJUSTE, ROLE_RESCISAO, mensagemErro, useIrParaArea } from '../lib/permissoes';
 import { reaisParaCentavos, numeroBR } from '../lib/valor';
 import { Metrica } from '../components/Metrica';
@@ -447,6 +448,9 @@ export function ContratoDetalhePage() {
 
       {/* Dossiês gerados para cobrança judicial (doc 02 §30). */}
       {c && podeDossie && <BlocoDossies contratoId={c.id} />}
+
+      {/* Notificação extrajudicial e protesto na CENPROT (doc 02 §35). */}
+      {c && podeDossie && <BlocoProtesto contratoId={c.id} numero={c.numero} />}
 
       {/* Resumo financeiro + documento do contrato — Bloco com a Leitura do Hub */}
       {c && (
