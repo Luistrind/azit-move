@@ -65,7 +65,7 @@ export function htmlDemonstrativo(d: DadosDemonstrativo): string {
   </tbody></table>
 
   <ul class="notas">
-    <li>Protesta-se o valor de face do item A (${formatCurrency(d.valor)}), que soma tudo o que venceu até a data da notificação extrajudicial e continua em aberto. A atualização do item B é informativa.</li>
+    <li>Protesta-se o valor de face do item A (${formatCurrency(d.valor)}), que soma as parcelas deste contrato vencidas até a data da notificação extrajudicial e ainda em aberto. A atualização do item B é informativa.</li>
     <li>Valores conferidos com o histórico de pagamentos do contrato emitido pelo sistema, que acompanha este demonstrativo.</li>
     <li>O que vencer depois de ${esc(d.notificacao)} não integra este protesto.</li>
   </ul>

@@ -213,7 +213,7 @@ export class ProtestoService implements OnModuleInit {
     const c = await this.prisma.db.contratoCredito.findFirst({
       where: { id: contratoId },
       select: {
-        id: true, numero: true, status: true, contaId: true, dataAssinatura: true, valorTotal: true, valorParcelaInicial: true, taxaMultaAtraso: true, taxaJurosAtraso: true,
+        id: true, numero: true, status: true, dataAssinatura: true, valorTotal: true, valorParcelaInicial: true, taxaMultaAtraso: true, taxaJurosAtraso: true,
         conta: { select: { titular: { select: { nome: true, cpfCnpj: true } } } },
         ativo: { select: { descricao: true, placa: true } },
         parcelas: { where: { deletedAt: null }, orderBy: { dataVencimento: 'asc' }, select: { dataVencimento: true, status: true, acordoId: true, valorNominal: true } },
@@ -241,18 +241,18 @@ export class ProtestoService implements OnModuleInit {
     if (notif.protestos.length) throw new UnprocessableEntityException({ erro: 'notificacao_usada', mensagem: 'Esta notificação já serviu a um protesto — o que venceu depois pede uma notificação nova' });
     const corte = dataCalendarioUTC(notif.dataNotificacao);
 
-    // Tudo o que está em aberto na CONTA (parcelas do carro e reembolsos/itens
-    // cobrados junto — decisão Luís 01/12), menos o que já foi protestado.
+    // Só a dívida do CARRO (correção Luís 01/12): as parcelas do cronograma deste
+    // contrato — reembolsos e outros contratos da conta não entram (título
+    // separado) —, menos o que já foi protestado.
     const [abertas, anteriores] = await Promise.all([
       this.prisma.db.parcela.findMany({
-        where: { deletedAt: null, status: null, acordoId: null, contrato: { contaId: c.contaId, status: 'ATIVO', deletedAt: null } },
+        where: { contratoId: c.id, deletedAt: null, status: null, acordoId: null },
         select: {
-          id: true, numero: true, totalParcelas: true, dataVencimento: true, valorNominal: true, valorPago: true,
+          id: true, numero: true, totalParcelas: true, dataVencimento: true, valorNominal: true, valorPago: true, itemContratadoId: true,
           itemContratado: { select: { descricao: true } },
-          contrato: { select: { id: true, numero: true, taxaMultaAtraso: true, taxaJurosAtraso: true } },
         },
       }),
-      this.prisma.db.protesto.findMany({ where: { contrato: { contaId: c.contaId }, situacao: { not: 'CANCELADO' } }, select: { parcelaIds: true } }),
+      this.prisma.db.protesto.findMany({ where: { contratoId: c.id, situacao: { not: 'CANCELADO' } }, select: { parcelaIds: true } }),
     ]);
     const ja = new Set(anteriores.flatMap((p) => p.parcelaIds));
     const candidatos = abertas.map((p) => ({
@@ -265,20 +265,21 @@ export class ProtestoService implements OnModuleInit {
     if (!sel.itens.length || !sel.vencimento) {
       throw new UnprocessableEntityException({ erro: 'nada_a_protestar', mensagem: `Nada vencido e em aberto até ${isoParaBR(corte)} (data da notificação) que ainda não tenha sido protestado` });
     }
+    // Contrato com mais de um item no cronograma (ex.: parcelas de um acordo do
+    // próprio contrato): o rótulo diz de qual item é a parcela.
+    const variosItens = new Set(sel.itens.map(({ p }) => p.itemContratadoId)).size > 1;
     const itens: ItemCongelado[] = sel.itens.map(({ p, vencimento, valor }) => ({
       parcelaId: p.id,
-      contrato: p.contrato.numero,
-      item: p.contrato.id === c.id
-        ? `Parcela ${p.numero}/${p.totalParcelas}`
-        : `${p.itemContratado.descricao} (contrato ${p.contrato.numero}) — parcela ${p.numero}/${p.totalParcelas}`,
+      contrato: c.numero,
+      item: `Parcela ${p.numero}/${p.totalParcelas}${variosItens ? ` — ${p.itemContratado.descricao}` : ''}`,
       vencimento,
       valor,
     }));
     // Atualização informativa até hoje: a função única de encargo (Regra 16).
     const enc = encargoHojeDaFatura(
-      sel.itens.map(({ p, vencimento, valor }) => ({
+      sel.itens.map(({ vencimento, valor }) => ({
         valor, diasAtraso: diasCalendarioEntre(vencimento, hoje),
-        taxaMultaPercent: Number(p.contrato.taxaMultaAtraso.toString()), taxaJurosMensalPercent: Number(p.contrato.taxaJurosAtraso.toString()),
+        taxaMultaPercent: Number(c.taxaMultaAtraso.toString()), taxaJurosMensalPercent: Number(c.taxaJurosAtraso.toString()),
       })),
       { saldo: 0, diasAtraso: 0 },
     );

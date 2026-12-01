@@ -68,7 +68,7 @@ export function ProtestosPage() {
           {aba === 'para' && (
             <>
               <p className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
-                Contratos ativos com parcela em aberto há <b>{para.data?.diasMinimos ?? 31} dias ou mais</b> e sem pagamento de parcela mais recente. O protesto leva tudo o que venceu até a data da notificação extrajudicial — parcelas e reembolsos.
+                Contratos de carro ativos com parcela em aberto há <b>{para.data?.diasMinimos ?? 31} dias ou mais</b> e sem pagamento de parcela mais recente. O protesto leva só a dívida do carro: as parcelas do contrato vencidas até a data da notificação extrajudicial (reembolsos e outros contratos da conta ficam de fora).
               </p>
               <Tabela
                 colunas={[
@@ -107,7 +107,7 @@ export function ProtestosPage() {
       <Bloco titulo="Como funciona">
         <ol className="flex list-decimal flex-col gap-[4px] pl-[18px] text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
           <li><b>Notificação extrajudicial</b> enviada ao cliente — registre o PDF. Ela marca o início da recuperação; não rescinde.</li>
-          <li><b>Preparar protesto</b>: o sistema soma o que venceu até a notificação, gera o demonstrativo e manda para a assinatura da Azit na ZapSign.</li>
+          <li><b>Preparar protesto</b>: o sistema soma as parcelas do contrato do carro vencidas até a notificação, gera o demonstrativo e manda para a assinatura da Azit na ZapSign.</li>
           <li>Assinado, o sistema monta o <b>anexo único</b>: contrato, contrato social, demonstrativo, histórico, notificação e CRLV.</li>
           <li>Suba o anexo na CENPROT com os três campos e marque como <b>enviado</b>; depois, protestado ou pago no cartório.</li>
         </ol>

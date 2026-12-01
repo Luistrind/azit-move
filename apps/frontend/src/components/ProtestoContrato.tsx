@@ -32,7 +32,7 @@ async function copiar(texto: string, rotulo: string) {
 export function CamposCenprot({ p }: { p: Protesto }) {
   const valor = (p.cenprot.valor / 100).toFixed(2).replace('.', ',');
   const campos = [
-    { rotulo: 'Valor', mostra: formatCurrency(p.cenprot.valor), copia: valor, ajuda: 'soma do que venceu até a notificação' },
+    { rotulo: 'Valor', mostra: formatCurrency(p.cenprot.valor), copia: valor, ajuda: 'parcelas do carro vencidas até a notificação' },
     { rotulo: 'Data de emissão', mostra: dataBR(p.cenprot.emissao), copia: dataBR(p.cenprot.emissao), ajuda: 'celebração do contrato' },
     { rotulo: 'Data de vencimento', mostra: dataBR(p.cenprot.vencimento), copia: dataBR(p.cenprot.vencimento), ajuda: 'última parcela incluída' },
   ];
@@ -224,7 +224,7 @@ export function ModalNotificacao({ contratoId, numero, onClose, onFeito }: { con
     <Modal open onClose={() => { if (!salvando) onClose(); }} title={`Registrar notificação extrajudicial — contrato ${numero}`} largura={560}>
       <div className="flex flex-col gap-[10px] text-[12.5px]">
         <p style={{ color: 'var(--text-secondary)' }}>
-          Para a notificação já enviada ao cliente (feita fora do sistema). Ela <b>não rescinde</b> o contrato: marca o início da recuperação. O protesto leva tudo o que venceu <b>até a data da notificação</b>.
+          Para a notificação já enviada ao cliente (feita fora do sistema). Ela <b>não rescinde</b> o contrato: marca o início da recuperação. O protesto leva as parcelas do contrato do carro vencidas <b>até a data da notificação</b>.
         </p>
         <label className="flex flex-col gap-[4px] text-[12px]">
           <span className="font-semibold" style={{ color: 'var(--text-label)' }}>PDF da notificação (como foi ao cliente)</span>

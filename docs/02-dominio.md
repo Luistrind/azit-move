@@ -4771,8 +4771,8 @@ operador (§32.7).
   **"Gerar notificação"** na ficha do contrato. Nada de campo paralelo: a notificação é um registro
   ligado ao contrato, e a recuperação continua sendo o carimbo do §29.1.
 - **O sistema gera** o PDF a partir de um modelo próprio, com os dados do contrato (partes, veículo,
-  número e data do contrato), semanas de atraso e **débito atualizado** no dia (tudo o que venceu e
-  não foi pago — parcelas e reembolsos — mais o encargo de atraso calculado pela função única de
+  número e data do contrato), semanas de atraso e **débito atualizado** no dia (as parcelas **do
+  contrato do carro** que venceram e não foram pagas, mais o encargo de atraso calculado pela função única de
   `@azit/utils`, Regra 16). As **cláusulas citadas saem do modelo de contrato do sistema**
   (parcelas 3.2; penalidades por atraso 3.6; inadimplência 8.1; bloqueio e retomada 8.3; vencimento
   antecipado e resolução 8.4 e 8.4.1; penalidades 12.1 e 12.3) — nunca digitadas.
@@ -4800,7 +4800,8 @@ operador (§32.7).
 Entra na lista **"Para protestar"** o contrato que, no dia:
 
 1. está **Ativo** (não rescindido) e tem uma **notificação extrajudicial** enviada ou registrada;
-2. tem parcela vencida e não paga há **31 dias ou mais** — constante única
+2. tem parcela **do próprio contrato** vencida e não paga há **31 dias ou mais** — lida no
+   **cronograma do contrato** (vencimento de cada parcela), não nas faturas da conta — constante única
    `DIAS_PROTESTO_DISPONIVEL = 31` em `@azit/utils` (casa com a cláusula 8.4: inadimplência acima de
    30 dias);
 3. **não pagou nenhuma parcela que venceu depois dela.** Quem está no modelo antigo de fatura, paga a
@@ -4812,10 +4813,12 @@ antiga, data da notificação).
 
 ### 35.3 O que se protesta
 
-- **Tudo o que venceu até a data da notificação** e não foi pago: parcelas **e** reembolsos/itens
-  cobrados junto (cláusula 3.5) — num protesto só, não semana a semana. O que vencer depois fica
-  para um **protesto novo**, que pede uma notificação nova.
-- Parcela ou item que já entrou num protesto não entra de novo.
+- **Só a dívida do carro** (correção Luís, 01/12 — substitui o "tudo junto" da mesma manhã): as
+  parcelas **do contrato do veículo** que venceram até a data da notificação e não foram pagas, num
+  protesto só, não semana a semana. Reembolsos e outros contratos da conta **não entram** —
+  o contrato do carro é um título separado. O que vencer depois fica para um **protesto novo**, que
+  pede uma notificação nova.
+- Parcela que já entrou num protesto não entra de novo.
 - **Campos da CENPROT**, prontos na tela para copiar:
   - **Valor** = soma, em valor de face, do que entrou;
   - **Data de emissão** = data de celebração do contrato;

@@ -52,7 +52,7 @@ const contratoElizabete = (parcelas: { v: string; status: string | null }[]) => 
 });
 const parcelaAberta = (id: string, contratoId: string, numero: string, v: string, valor = 997, descricao = 'Compra parcelada') => ({
   id, numero: Number(id.replace(/\D/g, '')) || 1, totalParcelas: 183, dataVencimento: D(v), valorNominal: dec(valor), valorPago: null,
-  itemContratado: { descricao }, contrato: { id: contratoId, numero, taxaMultaAtraso: dec(2), taxaJurosAtraso: dec(1) },
+  itemContratadoId: `item-${contratoId}`, itemContratado: { descricao }, contrato: { id: contratoId, numero },
 });
 
 beforeEach(() => {
@@ -68,7 +68,7 @@ afterEach(() => {
 describe('ProtestoService.preparar (doc 02 §35.3)', () => {
   const notificacao = { id: 'n-1', contratoId: 'c-eliz', dataNotificacao: D('2026-11-30'), protestos: [] };
 
-  it('protesta tudo o que venceu até a notificação, na conta inteira, menos o que já foi protestado; demonstrativo vai à ZapSign só pela Azit', async () => {
+  it('protesta só a dívida do carro: o que venceu até a notificação no cronograma do contrato, menos o já protestado; demonstrativo vai à ZapSign só pela Azit', async () => {
     const m = montar();
     m.db.contratoCredito.findFirst.mockResolvedValue(contratoElizabete([
       { v: '2026-10-19', status: 'PAGA' }, { v: '2026-10-26', status: null }, { v: '2026-11-02', status: null },
@@ -82,7 +82,6 @@ describe('ProtestoService.preparar (doc 02 §35.3)', () => {
       parcelaAberta('p4', 'c-eliz', '2026080001', '2026-11-09'),
       parcelaAberta('p5', 'c-eliz', '2026080001', '2026-11-30'),
       parcelaAberta('p6', 'c-eliz', '2026080001', '2026-12-07'), // depois da notificação: fica de fora
-      parcelaAberta('rp1', 'c-rp', '2026090003', '2026-11-16', 150, 'IPVA 2026'), // reembolso cobrado junto (decisão 01/12)
     ]);
     m.db.protesto.findMany.mockResolvedValue([{ parcelaIds: ['p2'] }]); // já protestada antes
     m.db.protesto.create.mockResolvedValue({ id: 'prot-1' });
@@ -95,12 +94,15 @@ describe('ProtestoService.preparar (doc 02 §35.3)', () => {
     await m.service.preparar('c-eliz', { notificacaoId: 'n-1' }, 'u1');
 
     const dados = m.db.protesto.create.mock.calls[0][0].data;
-    expect(dados.parcelaIds).toEqual(['p3', 'p4', 'rp1', 'p5']);
-    expect(Number(dados.valor)).toBe(997 * 3 + 150);
+    // A busca é no cronograma DESTE contrato (reembolsos e outros contratos da conta ficam de fora).
+    expect(m.db.parcela.findMany.mock.calls[0][0].where).toMatchObject({ contratoId: 'c-eliz', status: null, acordoId: null });
+    expect(m.db.protesto.findMany.mock.calls[0][0].where).toMatchObject({ contratoId: 'c-eliz' });
+    expect(dados.parcelaIds).toEqual(['p3', 'p4', 'p5']);
+    expect(Number(dados.valor)).toBe(997 * 3);
     expect(dados.dataEmissao).toEqual(D('2026-08-16')); // celebração do contrato
     expect(dados.dataVencimento).toEqual(D('2026-11-30')); // última incluída
-    expect(dados.itens[2].item).toBe('IPVA 2026 (contrato 2026090003) — parcela 1/183');
-    expect(dados.atualizacao.multa).toBe(Math.round((997 * 3 + 150) * 100 * 0.02));
+    expect(dados.itens.map((i: { item: string }) => i.item)).toEqual(['Parcela 3/183', 'Parcela 4/183', 'Parcela 5/183']);
+    expect(dados.atualizacao.multa).toBe(Math.round(997 * 3 * 100 * 0.02));
     const envio = m.zapSign.criarDocumentoPdf.mock.calls[0][0];
     expect(envio.externalId).toBe('protesto:prot-1');
     expect(envio.signatarios).toEqual([expect.objectContaining({ papel: 'azit', nome: 'João Pedro Pires Vargas', qualificacao: 'credora', envioWhatsapp: true })]);
