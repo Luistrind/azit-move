@@ -5,7 +5,7 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { SituacaoProtesto } from '@azit/types';
 import {
-  avaliarProtesto, dataCalendarioUTC, dataHojeBrasil, diasCalendarioEntre, encargoHojeDaFatura, formatCurrency, isoParaBR,
+  avaliarProtesto, dataCalendarioUTC, dataHojeBrasil, diasCalendarioEntre, encargoHojeDaFatura, formatCNPJ, formatCPF, formatCurrency, isoParaBR,
   itensDoProtesto, somarDiasISO, DIAS_PROTESTO_DISPONIVEL, type AvaliacaoProtesto,
 } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
@@ -33,6 +33,11 @@ const ENCERRADAS: SituacaoProtestoDb[] = ['PAGO_CARTORIO', 'CANCELADO'];
 const cent = (d: Prisma.Decimal | null | undefined): number => (d ? Math.round(Number(d.toString()) * 100) : 0);
 const ehPdf = (b: Buffer) => b.subarray(0, 4).toString() === '%PDF';
 const dataDb = (iso: string) => new Date(`${iso}T00:00:00.000Z`); // coluna DATE: dia de calendário
+// "CPF 973.225.127-15" / "CNPJ 57.265.780/0001-19" — o cadastro guarda só os dígitos (homolog 01/12).
+export function documentoDoDevedor(cpfCnpj: string): string {
+  const d = cpfCnpj.replace(/\D/g, '');
+  return d.length === 14 ? `CNPJ ${formatCNPJ(d)}` : d.length === 11 ? `CPF ${formatCPF(d)}` : `CPF/CNPJ ${cpfCnpj}`;
+}
 
 export interface ItemCongelado { parcelaId: string; contrato: string; item: string; vencimento: string; valor: number }
 export interface Atualizacao { data: string; multa: number; atualizacao: number; total: number }
@@ -96,7 +101,7 @@ export class ProtestoService implements OnModuleInit {
         ativo: { select: { descricao: true, placa: true } },
         parcelas: { where: { deletedAt: null }, select: { dataVencimento: true, status: true, acordoId: true } },
         notificacoesExtrajudiciais: { where: { deletedAt: null }, orderBy: { dataNotificacao: 'desc' }, select: { id: true, dataNotificacao: true, protestos: { where: { situacao: { not: 'CANCELADO' } }, select: { id: true } } } },
-        protestos: { where: { situacao: { in: EM_ANDAMENTO } }, select: { id: true, situacao: true } },
+        protestos: { where: { situacao: { in: EM_ANDAMENTO } }, select: { id: true, situacao: true, notificacao: { select: { id: true, dataNotificacao: true } } } },
       },
     });
     const lista: LinhaParaProtestar[] = [];
@@ -110,6 +115,8 @@ export class ProtestoService implements OnModuleInit {
       }
       const livre = c.notificacoesExtrajudiciais.find((n) => n.protestos.length === 0) ?? null;
       const andamento = c.protestos[0] ?? null;
+      // Com protesto em andamento, a coluna mostra a notificação DELE (homolog 01/12: aparecia "—").
+      const notifLinha = andamento ? andamento.notificacao : livre;
       lista.push({
         contratoId: c.id,
         numero: c.numero,
@@ -119,7 +126,7 @@ export class ProtestoService implements OnModuleInit {
         diasAtraso: av.diasAtraso,
         maisAntiga: av.maisAntiga,
         emRecuperacao: !!c.recuperacaoIniciadaEm,
-        notificacao: livre ? { id: livre.id, data: dataCalendarioUTC(livre.dataNotificacao) } : null,
+        notificacao: notifLinha ? { id: notifLinha.id, data: dataCalendarioUTC(notifLinha.dataNotificacao) } : null,
         protestoEmAndamento: andamento ? { id: andamento.id, situacao: SituacaoProtesto[andamento.situacao] } : null,
         etapa: andamento ? 'em_andamento' : livre ? 'pronto' : 'falta_notificacao',
       });
@@ -301,7 +308,7 @@ export class ProtestoService implements OnModuleInit {
       const primeira = c.parcelas[0];
       const dados: DadosDemonstrativo = {
         credor: { nome: recebedor.nome, cnpj: recebedor.cnpj },
-        devedor: { nome: c.conta.titular.nome, cpf: c.conta.titular.cpfCnpj },
+        devedor: { nome: c.conta.titular.nome, documento: documentoDoDevedor(c.conta.titular.cpfCnpj) },
         contrato: {
           numero: c.numero, emissao: isoParaBR(emissao), valorTotal: cent(c.valorTotal),
           valorParcela: primeira ? cent(primeira.valorNominal) : cent(c.valorParcelaInicial),

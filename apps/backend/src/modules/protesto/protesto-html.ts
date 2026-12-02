@@ -7,7 +7,7 @@ import { esc, marca, pagina } from '../dossie/dossie-html';
 
 export interface DadosDemonstrativo {
   credor: { nome: string; cnpj: string };
-  devedor: { nome: string; cpf: string };
+  devedor: { nome: string; documento: string }; // "CPF 000.000.000-00"
   contrato: { numero: string; emissao: string; valorTotal: number; valorParcela: number; taxaMulta: number; taxaJuros: number };
   veiculo: string;
   notificacao: string; // data da notificação = corte (DD/MM/AAAA)
@@ -42,7 +42,7 @@ export function htmlDemonstrativo(d: DadosDemonstrativo): string {
   <h1>Demonstrativo de débito para protesto</h1>
   <table class="kv"><tbody>
     <tr><td>Credor</td><td>${esc(d.credor.nome)} – CNPJ ${esc(d.credor.cnpj)}</td></tr>
-    <tr><td>Devedor</td><td>${esc(d.devedor.nome)} – CPF ${esc(d.devedor.cpf)}</td></tr>
+    <tr><td>Devedor</td><td>${esc(d.devedor.nome)} – ${esc(d.devedor.documento)}</td></tr>
     <tr><td>Título</td><td>Contrato de Promessa de Compra e Venda de Veículo Automotor com Reserva de Domínio nº ${esc(d.contrato.numero)}</td></tr>
     <tr><td>Veículo</td><td>${esc(d.veiculo)}</td></tr>
     <tr><td>Data de emissão</td><td>${esc(d.contrato.emissao)}</td></tr>

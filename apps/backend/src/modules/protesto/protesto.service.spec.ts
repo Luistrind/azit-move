@@ -1,6 +1,6 @@
 import { promises as fs } from 'fs';
 import { Prisma } from '@prisma/client';
-import { ProtestoService } from './protesto.service';
+import { ProtestoService, documentoDoDevedor } from './protesto.service';
 
 // Protesto na CENPROT (doc 02 §35, decisões Luís 01/12/2026). O Chromium e o
 // disco ficam de fora: interessa o que entra no título, a regra de quem pode
@@ -234,5 +234,13 @@ describe('notificação registrada (doc 02 §35.1)', () => {
     m.db.contratoCredito.findFirst.mockResolvedValue({ id: 'c-eliz', numero: '2026080001', status: 'ATIVO', ativoId: 'a-1', recuperacaoIniciadaEm: null });
     const png = Buffer.from('\x89PNG' + 'x'.repeat(200)).toString('base64');
     await expect(m.service.registrarNotificacao('c-eliz', { nome: 'print.png', conteudo: png, dataNotificacao: '2026-11-30' }, 'u1')).rejects.toMatchObject({ response: { erro: 'nao_e_pdf' } });
+  });
+});
+
+describe('documento do devedor no demonstrativo (homolog 01/12)', () => {
+  it('o cadastro guarda só dígitos: o demonstrativo mostra com máscara', () => {
+    expect(documentoDoDevedor('97322512715')).toBe('CPF 973.225.127-15');
+    expect(documentoDoDevedor('973.225.127-15')).toBe('CPF 973.225.127-15');
+    expect(documentoDoDevedor('57265780000119')).toBe('CNPJ 57.265.780/0001-19');
   });
 });

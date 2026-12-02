@@ -45,7 +45,7 @@ export function DocumentosEmpresaPage() {
     <div className="flex flex-col gap-[14px]">
       <div>
         <h1 className="font-display text-[20px] font-bold" style={{ color: 'var(--text-primary)' }}>Documentos da empresa</h1>
-        <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>Documentos da Azit que o sistema anexa automaticamente — hoje, o contrato social que vai em todo dossiê para cobrança judicial.</p>
+        <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>Documentos da Azit que o sistema anexa automaticamente — hoje, o contrato social que vai em todo dossiê para cobrança judicial e no anexo do protesto (CENPROT).</p>
       </div>
 
       <div className={card} style={cardStyle}>
