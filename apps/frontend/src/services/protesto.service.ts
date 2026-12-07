@@ -39,10 +39,20 @@ export interface NotificacaoExtrajudicial {
   registradaPor: string | null;
   registradaEm: string;
   usada: boolean; // já serviu a um protesto
+  // Gerada pelo sistema (§35.1, F2): só vale para o protesto depois da assinatura da Azit.
+  situacao: 'registrada' | 'aguardando_assinatura' | 'assinada';
+  valePara: boolean;
+  assinadaEm: string | null;
+  valor: number | null; // débito informado na notificação (centavos)
+  semanasAtraso: number | null;
+  simulado: boolean;
+  signatario: string | null;
+  linkAssinatura: string | null;
 }
 
 export interface ProtestoDoContrato {
   podeRegistrarNotificacao: boolean;
+  podeGerarNotificacao: boolean;
   avaliacao: {
     disponivel: boolean;
     diasAtraso: number;
@@ -70,7 +80,7 @@ export interface LinhaParaProtestar {
   emRecuperacao: boolean;
   notificacao: { id: string; data: string } | null;
   protestoEmAndamento: { id: string; situacao: string } | null;
-  etapa: 'falta_notificacao' | 'pronto' | 'em_andamento';
+  etapa: 'falta_notificacao' | 'notificacao_em_assinatura' | 'pronto' | 'em_andamento';
 }
 
 export interface ParaProtestar {
@@ -101,6 +111,22 @@ export const protestoService = {
   async registrarNotificacao(contratoId: string, file: File, body: { dataNotificacao: string; enviadaEm?: string; observacao?: string }): Promise<ProtestoDoContrato> {
     const conteudo = await lerComoDataUrl(file);
     const { data } = await api.post<ProtestoDoContrato>(`/api/v1/contratos/${contratoId}/notificacoes-extrajudiciais`, { nome: file.name, conteudo, ...body });
+    return data;
+  },
+  async gerarNotificacao(contratoId: string): Promise<ProtestoDoContrato> {
+    const { data } = await api.post<ProtestoDoContrato>(`/api/v1/contratos/${contratoId}/notificacoes-extrajudiciais/gerar`);
+    return data;
+  },
+  async cancelarNotificacao(id: string): Promise<ProtestoDoContrato> {
+    const { data } = await api.post<ProtestoDoContrato>(`/api/v1/notificacoes-extrajudiciais/${id}/cancelar`);
+    return data;
+  },
+  async registrarEnvio(id: string, enviadaEm: string): Promise<ProtestoDoContrato> {
+    const { data } = await api.post<ProtestoDoContrato>(`/api/v1/notificacoes-extrajudiciais/${id}/envio`, { enviadaEm });
+    return data;
+  },
+  async simularAssinaturaNotificacao(id: string): Promise<ProtestoDoContrato> {
+    const { data } = await api.post<ProtestoDoContrato>(`/api/v1/dev/notificacoes-extrajudiciais/${id}/simular-assinatura`);
     return data;
   },
   async preparar(contratoId: string, notificacaoId: string): Promise<Protesto> {

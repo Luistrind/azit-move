@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIAS_PROTESTO_DISPONIVEL, avaliarProtesto, itensDoProtesto } from './protesto';
+import { DIAS_PROTESTO_DISPONIVEL, avaliarProtesto, itensDoProtesto, semanasDeAtraso } from './protesto';
 
 const aberta = (vencimento: string) => ({ vencimento, aberta: true, paga: false });
 const paga = (vencimento: string) => ({ vencimento, aberta: false, paga: true });
@@ -81,5 +81,17 @@ describe('itensDoProtesto (doc 02 §35.3)', () => {
 
   it('nada até o corte → valor 0 e sem vencimento', () => {
     expect(itensDoProtesto(itens, '2026-11-01')).toEqual({ itens: [], valor: 0, vencimento: null });
+  });
+});
+
+describe('semanasDeAtraso (doc 02 §35.1)', () => {
+  it('semanas completas desde a mais antiga em aberto', () => {
+    expect(semanasDeAtraso('2026-02-25', '2026-12-07')).toBe(40); // Max: 285 dias
+    expect(semanasDeAtraso('2026-10-26', '2026-11-30')).toBe(5); // Elizabete: 35 dias
+    expect(semanasDeAtraso('2026-11-25', '2026-11-30')).toBe(0);
+  });
+  it('sem parcela vencida → 0', () => {
+    expect(semanasDeAtraso(null, '2026-12-07')).toBe(0);
+    expect(semanasDeAtraso('2026-12-07', '2026-12-07')).toBe(0);
   });
 });

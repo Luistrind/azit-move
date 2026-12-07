@@ -19,6 +19,7 @@ const notificacaoSchema = z.object({
   observacao: z.string().trim().max(500).optional(),
 });
 const prepararSchema = z.object({ notificacaoId: z.string().min(1) });
+const envioSchema = z.object({ enviadaEm: dataISO });
 const situacaoSchema = z.object({
   situacao: z.enum(['ENVIADO', 'PROTESTADO', 'PAGO_CARTORIO', 'CANCELADO']),
   data: dataISO,
@@ -57,6 +58,28 @@ export class ProtestoController {
   @HttpCode(201)
   registrarNotificacao(@Param('id') id: string, @Body(new ZodValidationPipe(notificacaoSchema)) dto: z.infer<typeof notificacaoSchema>, @CurrentUser() user: UsuarioAutenticado) {
     return this.protesto.registrarNotificacao(id, dto, user.id);
+  }
+
+  // Gerada pelo sistema (§35.1, F2): PDF com o débito do dia → assinatura da Azit na ZapSign.
+  @Roles(RoleUsuario.ADMIN, RoleUsuario.OPERADOR, RoleUsuario.DIRETOR)
+  @Post('contratos/:id/notificacoes-extrajudiciais/gerar')
+  @HttpCode(201)
+  gerarNotificacao(@Param('id') id: string, @CurrentUser() user: UsuarioAutenticado) {
+    return this.protesto.gerarNotificacao(id, user.id);
+  }
+
+  @Roles(RoleUsuario.ADMIN, RoleUsuario.OPERADOR, RoleUsuario.DIRETOR)
+  @Post('notificacoes-extrajudiciais/:id/cancelar')
+  @HttpCode(200)
+  cancelarNotificacao(@Param('id') id: string, @CurrentUser() user: UsuarioAutenticado) {
+    return this.protesto.cancelarNotificacao(id, user.id);
+  }
+
+  @Roles(RoleUsuario.ADMIN, RoleUsuario.OPERADOR, RoleUsuario.DIRETOR)
+  @Post('notificacoes-extrajudiciais/:id/envio')
+  @HttpCode(200)
+  registrarEnvio(@Param('id') id: string, @Body(new ZodValidationPipe(envioSchema)) dto: z.infer<typeof envioSchema>, @CurrentUser() user: UsuarioAutenticado) {
+    return this.protesto.registrarEnvio(id, dto, user.id);
   }
 
   @Get('notificacoes-extrajudiciais/:id/pdf')
@@ -105,5 +128,14 @@ export class ProtestoController {
   @HttpCode(200)
   simularAssinatura(@Param('id') id: string) {
     return this.protesto.simularAssinatura(id);
+  }
+
+  // Homologação sem ZapSign: simula a assinatura da notificação gerada (404 em produção).
+  @UseGuards(DevOnlyGuard)
+  @Roles(RoleUsuario.ADMIN, RoleUsuario.OPERADOR, RoleUsuario.DIRETOR)
+  @Post('dev/notificacoes-extrajudiciais/:id/simular-assinatura')
+  @HttpCode(200)
+  simularAssinaturaNotificacao(@Param('id') id: string) {
+    return this.protesto.simularAssinaturaNotificacao(id);
   }
 }

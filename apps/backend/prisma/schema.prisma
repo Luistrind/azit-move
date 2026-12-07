@@ -3292,6 +3292,14 @@ model NotificacaoExtrajudicial {
   arquivoNome     String
   observacao      String?
   criadoPor       String
+  // Gerada pelo sistema (§35.1, F2 07/12): débito informado na notificação e a
+  // assinatura da Azit na ZapSign. Só serve a um protesto depois de assinada.
+  valor           Decimal?  @db.Decimal(14, 2) // débito atualizado no dia (parcelas do carro + encargo)
+  semanasAtraso   Int?
+  docToken        String? // documento na ZapSign
+  signatarios     Json?
+  simulado        Boolean   @default(false) // homologação sem ZapSign
+  assinadaEm      DateTime?
 
   contrato  ContratoCredito @relation(fields: [contratoId], references: [id])
   protestos Protesto[]
@@ -3299,6 +3307,7 @@ model NotificacaoExtrajudicial {
   createdAt DateTime  @default(now())
   deletedAt DateTime?
 
+  @@index([docToken])
   @@index([contratoId])
   @@map("notificacoes_extrajudiciais")
 }

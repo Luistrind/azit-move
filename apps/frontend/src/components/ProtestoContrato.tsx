@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatCurrency } from '@azit/utils';
-import { protestoService, type Protesto } from '../services/protesto.service';
+import { protestoService, type NotificacaoExtrajudicial, type Protesto } from '../services/protesto.service';
 import { PROTESTO_SITUACAO_COLORS } from '../config/statusColors';
 import { StatusBadge } from './StatusBadge';
 import { Modal } from './Modal';
@@ -253,21 +253,110 @@ export function ModalNotificacao({ contratoId, numero, onClose, onFeito }: { con
   );
 }
 
+// Gerar a notificação pelo sistema (§35.1, F2): confirma antes, porque vai à ZapSign.
+export function ModalGerarNotificacao({ contratoId, numero, onClose, onFeito }: { contratoId: string; numero: string; onClose: () => void; onFeito: () => Promise<void> }) {
+  const [gerando, setGerando] = useState(false);
+  async function gerar() {
+    setGerando(true);
+    try {
+      await protestoService.gerarNotificacao(contratoId);
+      toast.sucesso('Notificação gerada e enviada para a assinatura da Azit na ZapSign.');
+      await onFeito();
+      onClose();
+    } catch (e) {
+      toast.erro(mensagemErro(e));
+    } finally {
+      setGerando(false);
+    }
+  }
+  return (
+    <Modal open onClose={() => { if (!gerando) onClose(); }} title={`Gerar notificação extrajudicial — contrato ${numero}`} largura={560}>
+      <div className="flex flex-col gap-[10px] text-[12.5px]">
+        <p style={{ color: 'var(--text-secondary)' }}>
+          O sistema monta a notificação no modelo da Azit, com os dados do cliente e do carro, as semanas de atraso e o <b>débito de hoje</b> (parcelas do carro vencidas e em aberto, com multa e juros do contrato). As cláusulas vêm do contrato: parcelas 3.2, encargos 3.6, inadimplência 8.1, bloqueio e retomada 8.3, vencimento antecipado e rescisão 8.4 e 8.4.1, penalidades 12.1 e 12.3.
+        </p>
+        <p style={{ color: 'var(--text-secondary)' }}>
+          Ela vai para a <b>assinatura da Azit na ZapSign</b>. Depois de assinada, abra o PDF, envie ao cliente pelo WhatsApp e pelo e-mail do contrato e registre a data do envio. Só então ela serve ao protesto. A notificação <b>não rescinde</b> o contrato no sistema: marca o início da recuperação.
+        </p>
+        <div className="flex justify-end gap-[8px]">
+          <Botao variante="secundaria" tamanho="sm" onClick={onClose} disabled={gerando}>Voltar</Botao>
+          <Botao variante="primaria" tamanho="sm" onClick={() => void gerar()} carregando={gerando}>Gerar e mandar para assinatura</Botao>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// Data em que a notificação assinada foi ao cliente.
+function ModalEnvio({ n, onClose, onFeito }: { n: NotificacaoExtrajudicial; onClose: () => void; onFeito: () => Promise<void> }) {
+  const [data, setData] = useState(hojeBrasilISO());
+  const [salvando, setSalvando] = useState(false);
+  async function salvar() {
+    setSalvando(true);
+    try {
+      await protestoService.registrarEnvio(n.id, data);
+      toast.sucesso('Envio registrado.');
+      await onFeito();
+      onClose();
+    } catch (e) {
+      toast.erro(mensagemErro(e));
+    } finally {
+      setSalvando(false);
+    }
+  }
+  return (
+    <Modal open onClose={() => { if (!salvando) onClose(); }} title="Registrar envio da notificação" largura={440}>
+      <div className="flex flex-col gap-[10px] text-[12.5px]">
+        <p style={{ color: 'var(--text-secondary)' }}>Dia em que o PDF assinado foi enviado ao cliente (WhatsApp ou e-mail do contrato, cláusula 1.1). O prazo de 48 horas da notificação conta do recebimento.</p>
+        <label className="flex flex-col gap-[4px] text-[12px]">
+          <span className="font-semibold" style={{ color: 'var(--text-label)' }}>Enviada ao cliente em</span>
+          <input type="date" value={data} min={n.data} max={hojeBrasilISO()} onChange={(e) => setData(e.target.value)} className="h-[34px] rounded-[10px] px-[10px] text-[13px]" style={inputStyle} />
+        </label>
+        <div className="flex justify-end gap-[8px]">
+          <Botao variante="secundaria" tamanho="sm" onClick={onClose} disabled={salvando}>Voltar</Botao>
+          <Botao variante="primaria" tamanho="sm" onClick={() => void salvar()} carregando={salvando} disabled={!data}>Registrar</Botao>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+const SITUACAO_NOTIF: Record<NotificacaoExtrajudicial['situacao'], string> = {
+  registrada: 'Registrada (feita fora)',
+  aguardando_assinatura: 'Aguardando assinatura da Azit',
+  assinada: 'Gerada e assinada',
+};
+
 // Bloco "Recuperação e protesto" da ficha do contrato (§35.7).
 export function BlocoProtesto({ contratoId, numero }: { contratoId: string; numero: string }) {
   const queryClient = useQueryClient();
   const pode = usePodeRole()(ROLE_PROTESTO);
   const q = useQuery({ queryKey: ['contrato', contratoId, 'protesto'], queryFn: () => protestoService.doContrato(contratoId) });
   const [registrando, setRegistrando] = useState(false);
+  const [gerando, setGerando] = useState(false);
+  const [enviando, setEnviando] = useState<NotificacaoExtrajudicial | null>(null);
   const [preparando, setPreparando] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null);
   const d = q.data;
   if (!d) return null;
   const temAndamento = d.protestos.some((p) => !p.encerrado && p.situacaoChave !== 'PROTESTADO');
   // Sem nada para mostrar e nada que caiba fazer: o bloco não aparece.
-  if (!d.notificacoes.length && !d.protestos.length && !(pode && d.podeRegistrarNotificacao && d.avaliacao.diasAtraso > 0)) return null;
+  if (!d.notificacoes.length && !d.protestos.length && !(pode && (d.podeGerarNotificacao || (d.podeRegistrarNotificacao && d.avaliacao.diasAtraso > 0)))) return null;
 
   async function atualizar() {
     await queryClient.invalidateQueries({ queryKey: ['contrato', contratoId] });
+  }
+  async function acaoNotificacao(id: string, fn: () => Promise<unknown>, ok: string) {
+    setOcupado(id);
+    try {
+      await fn();
+      toast.sucesso(ok);
+      await atualizar();
+    } catch (e) {
+      toast.erro(mensagemErro(e));
+    } finally {
+      setOcupado(null);
+    }
   }
   async function preparar(notificacaoId: string) {
     setPreparando(notificacaoId);
@@ -296,15 +385,21 @@ export function BlocoProtesto({ contratoId, numero }: { contratoId: string; nume
       titulo="Recuperação e protesto"
       tag="notificação extrajudicial e CENPROT"
       leitura={leitura}
-      acao={pode && d.podeRegistrarNotificacao ? <Botao variante="secundaria" tamanho="sm" onClick={() => setRegistrando(true)}>Registrar notificação</Botao> : undefined}
+      acao={pode && (d.podeGerarNotificacao || d.podeRegistrarNotificacao) ? (
+        <div className="flex flex-wrap gap-[6px]">
+          {d.podeGerarNotificacao && <Botao variante="primaria" tamanho="sm" onClick={() => setGerando(true)}>Gerar notificação</Botao>}
+          {d.podeRegistrarNotificacao && <Botao variante="secundaria" tamanho="sm" onClick={() => setRegistrando(true)}>Registrar notificação feita fora</Botao>}
+        </div>
+      ) : undefined}
     >
       {d.notificacoes.length > 0 && (
         <Tabela
           colunas={[
             { chave: 'data', titulo: 'Notificação', celular: 'titulo', classe: 'tabular-nums', render: (n: (typeof d.notificacoes)[number]) => dataBR(n.data) },
             { chave: 'envio', titulo: 'Enviada em', celular: 'campo', classe: 'tabular-nums', render: (n: (typeof d.notificacoes)[number]) => dataBR(n.enviadaEm) },
-            { chave: 'origem', titulo: 'Origem', celular: 'subtitulo', render: (n: (typeof d.notificacoes)[number]) => `${n.origem === 'registrada' ? 'Registrada' : 'Gerada pelo sistema'}${n.registradaPor ? ` por ${n.registradaPor}` : ''}` },
-            { chave: 'uso', titulo: 'Protesto', celular: 'campo', render: (n: (typeof d.notificacoes)[number]) => (n.usada ? 'Já usada' : 'Disponível') },
+            { chave: 'origem', titulo: 'Situação', celular: 'subtitulo', render: (n: (typeof d.notificacoes)[number]) => `${SITUACAO_NOTIF[n.situacao]}${n.registradaPor ? ` · por ${n.registradaPor}` : ''}` },
+            { chave: 'debito', titulo: 'Débito informado', celular: 'campo', classe: 'tabular-nums', render: (n: (typeof d.notificacoes)[number]) => (n.valor !== null ? `${formatCurrency(n.valor)}${n.semanasAtraso !== null ? ` · ${n.semanasAtraso} sem.` : ''}` : '—') },
+            { chave: 'uso', titulo: 'Protesto', celular: 'campo', render: (n: (typeof d.notificacoes)[number]) => (n.usada ? 'Já usada' : n.valePara ? 'Disponível' : 'Depois da assinatura') },
           ]}
           linhas={d.notificacoes}
           chave={(n) => n.id}
@@ -312,7 +407,19 @@ export function BlocoProtesto({ contratoId, numero }: { contratoId: string; nume
           acoes={(n) => (
             <div className="flex gap-[6px]">
               <Botao variante="secundaria" tamanho="sm" onClick={() => void protestoService.abrirNotificacao(n.id)}>Abrir</Botao>
-              {pode && !n.usada && av.disponivel && !temAndamento && (
+              {pode && n.linkAssinatura && (
+                <Botao variante="secundaria" tamanho="sm" onClick={() => window.open(n.linkAssinatura!, '_blank', 'noopener')}>Link de assinatura</Botao>
+              )}
+              {pode && n.situacao === 'aguardando_assinatura' && n.simulado && (
+                <Botao variante="secundaria" tamanho="sm" disabled={!!ocupado} onClick={() => void acaoNotificacao(n.id, () => protestoService.simularAssinaturaNotificacao(n.id), 'Assinatura simulada.')}>Simular assinatura (homologação)</Botao>
+              )}
+              {pode && n.situacao === 'aguardando_assinatura' && (
+                <Botao variante="perigo" tamanho="sm" carregando={ocupado === n.id} disabled={!!ocupado} onClick={() => void acaoNotificacao(n.id, () => protestoService.cancelarNotificacao(n.id), 'Notificação cancelada.')}>Cancelar</Botao>
+              )}
+              {pode && n.situacao === 'assinada' && !n.enviadaEm && (
+                <Botao variante="secundaria" tamanho="sm" onClick={() => setEnviando(n)}>Registrar envio</Botao>
+              )}
+              {pode && n.valePara && !n.usada && av.disponivel && !temAndamento && (
                 <Botao variante="primaria" tamanho="sm" carregando={preparando === n.id} disabled={!!preparando} onClick={() => void preparar(n.id)}>Preparar protesto</Botao>
               )}
             </div>
@@ -321,6 +428,8 @@ export function BlocoProtesto({ contratoId, numero }: { contratoId: string; nume
       )}
       {d.protestos.map((p) => <CartaoProtesto key={p.id} p={p} onMudou={atualizar} />)}
       {registrando && <ModalNotificacao contratoId={contratoId} numero={numero} onClose={() => setRegistrando(false)} onFeito={atualizar} />}
+      {gerando && <ModalGerarNotificacao contratoId={contratoId} numero={numero} onClose={() => setGerando(false)} onFeito={atualizar} />}
+      {enviando && <ModalEnvio n={enviando} onClose={() => setEnviando(null)} onFeito={atualizar} />}
     </Bloco>
   );
 }

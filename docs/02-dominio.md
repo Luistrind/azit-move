@@ -4795,6 +4795,30 @@ operador (§32.7).
 - **Notificação feita fora do sistema** (as que já foram enviadas, como a da Elizabete): o operador
   **registra** com o PDF e a data de envio. Ela vale para o protesto igual à gerada.
 
+#### 35.1-A Notificação gerada pelo sistema — F2 (Luís, 07/12)
+
+- **Modelo:** o texto da notificação da Elizabete (30/11), com as cláusulas apontadas para onde o
+  contrato trata de cada assunto (decisão Luís 07/12: "o modelo é o mesmo, só referenciar as
+  cláusulas certas"): parcelas **3.2**; multa e juros **3.6**; inadimplência **8.1**; bloqueio e
+  retomada **8.3**; vencimento antecipado e rescisão **8.4 e 8.4.1**; penalidades **12.1 e 12.3**.
+  Notificante com os dados do VENDEDOR do contrato padrão (e-mail contato@azitmove.com.br).
+  Notificado com a qualificação do cadastro (mesmo texto do contrato).
+- **Débito informado** = parcelas do cronograma do contrato do carro vencidas (até a véspera) e em
+  aberto + multa e juros pela função única de encargo (Regra 16); **semanas de atraso** = semanas
+  completas desde a mais antiga em aberto (`semanasDeAtraso`, `@azit/utils`). A data da notificação
+  é o dia em que foi gerada — é ela o corte do protesto (§35.3).
+- **"Gerar notificação"** (ficha do contrato e tela Protestos) → PDF → **ZapSign, só a Azit**
+  (signatário de Configuração › Assinatura digital), `external_id = notificacao:<id>`. Uma por vez
+  por contrato; enquanto espera assinatura pode ser **cancelada** (cancela na ZapSign). Assinada, o
+  PDF assinado substitui o gerado e grava o início da recuperação (§29.1) se ainda não havia.
+- **Só serve ao protesto depois de assinada.** O envio ao cliente é do operador (WhatsApp e e-mail
+  da cláusula 1.1, com o PDF assinado); depois ele **registra a data do envio**. O envio automático
+  pelo WhatsApp (`azit_notificacao_extrajudicial`) e por e-mail fica para quando o modelo da Meta
+  for aprovado.
+- **Divergência sinalizada (07/12):** a seção 3 do modelo dá ao cliente **ciência da rescisão**
+  (cl. 8.4.1), mas no sistema o contrato segue **Ativo** até o carro voltar (§35.1, §29). Mantido o
+  texto por decisão do Luís (é o modelo em uso); a advogada valida o modelo.
+
 ### 35.2 Quem pode ser protestado
 
 Entra na lista **"Para protestar"** o contrato que, no dia:
@@ -4886,6 +4910,8 @@ quando o cliente paga direto à Azit ficam **a definir** — por enquanto o oper
   sistema em 30/11 → registrada; protesto com o que venceu até 30/11.
 - Pendências: modelo da notificação validado pela advogada; aprovação da Meta do
   `azit_notificacao_extrajudicial`; itens provisórios do §35.6.
+- **Estado (07/12, F2):** notificação **gerada** pelo sistema e assinada pela Azit na ZapSign (§35.1-A),
+  com registro da data de envio; envio automático (WhatsApp/e-mail) e selo na régua ainda não.
 - **Estado (01/12, F1):** construídos o registro da notificação (que grava o início da recuperação),
   a lista "Para protestar", a preparação (itens congelados, demonstrativo, ZapSign), o anexo único e o
   andamento — tela **Protestos** (Carteira e cobrança) e bloco "Recuperação e protesto" na ficha do contrato.

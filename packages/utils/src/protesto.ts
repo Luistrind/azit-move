@@ -77,3 +77,12 @@ export function itensDoProtesto<T extends ItemProtestavel>(
     vencimento: dentro.length ? dentro[dentro.length - 1].vencimento : null,
   };
 }
+
+/**
+ * Semanas de atraso citadas na notificação extrajudicial (§35.1): semanas
+ * completas desde o vencimento da parcela mais antiga em aberto até o dia.
+ */
+export function semanasDeAtraso(maisAntiga: string | null, hoje: string): number {
+  if (!maisAntiga || maisAntiga >= hoje) return 0;
+  return Math.floor(diasCalendarioEntre(maisAntiga, hoje) / 7);
+}

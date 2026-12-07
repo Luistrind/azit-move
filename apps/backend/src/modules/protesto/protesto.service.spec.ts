@@ -1,6 +1,8 @@
 import { promises as fs } from 'fs';
 import { Prisma } from '@prisma/client';
+import { encargoHojeDaFatura, valorPorExtenso } from '@azit/utils';
 import { ProtestoService, documentoDoDevedor } from './protesto.service';
+import { htmlNotificacao } from './notificacao-html';
 
 // Protesto na CENPROT (doc 02 §35, decisões Luís 01/12/2026). O Chromium e o
 // disco ficam de fora: interessa o que entra no título, a regra de quem pode
@@ -17,7 +19,7 @@ const dec = (v: number) => new Prisma.Decimal(v);
 function montar(over: Record<string, unknown> = {}) {
   const db = {
     contratoCredito: { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn() },
-    notificacaoExtrajudicial: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), update: jest.fn() },
+    notificacaoExtrajudicial: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
     protesto: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
     parcela: { findMany: jest.fn().mockResolvedValue([]) },
     parametroEmpresa: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -242,5 +244,111 @@ describe('documento do devedor no demonstrativo (homolog 01/12)', () => {
     expect(documentoDoDevedor('97322512715')).toBe('CPF 973.225.127-15');
     expect(documentoDoDevedor('973.225.127-15')).toBe('CPF 973.225.127-15');
     expect(documentoDoDevedor('57265780000119')).toBe('CNPJ 57.265.780/0001-19');
+  });
+});
+
+describe('notificação GERADA pelo sistema (doc 02 §35.1, F2 — Luís 07/12)', () => {
+  // Contrato do Max (202510002) no formato que a geração lê: qualificação e veículo completos.
+  const contratoMax = {
+    id: 'c-max', numero: '202510002', status: 'ATIVO', ativoId: 'a-max', dataAssinatura: D('2025-10-01'), taxaMultaAtraso: dec(2), taxaJurosAtraso: dec(1),
+    conta: { titular: { nome: 'Max Vieira Monteiro', cpfCnpj: '05823405510', rg: '35065036 SSP PE', estadoCivil: 'solteiro', profissao: 'motorista de aplicativo', endereco: 'Avenida Saturnino Rangel Mauro, 3225, apto 611', bairro: 'Praia de Itaparica', cidade: 'Vila Velha', estado: 'ES', cep: '29102035', whatsapp: '27992882579', email: 'max@exemplo.com' } },
+    ativo: { descricao: 'HYUNDAI HB20S 1.0 COMFORT 2024', marca: 'HYUNDAI', modelo: 'HB20S 1.0 COMFORT', placa: 'SII9B17', cor: 'PRATA', anoFabricacao: 2023, anoModelo: 2024, renavam: '01234567890', chassi: '9BHCP41AAPP000000' },
+    parcelas: [{ dataVencimento: D('2026-10-26'), status: null, acordoId: null }],
+  };
+  const aberta = (v: string, valor = 942) => ({ dataVencimento: D(v), valorNominal: dec(valor), valorPago: null });
+
+  it('gera com o débito do carro no dia (vencidas + encargo pela função única), manda à ZapSign só pela Azit e audita', async () => {
+    const m = montar();
+    m.db.contratoCredito.findFirst.mockResolvedValue(contratoMax);
+    m.db.notificacaoExtrajudicial.findFirst.mockResolvedValue(null); // nenhuma esperando assinatura
+    m.db.parcela.findMany.mockResolvedValue([aberta('2026-10-26'), aberta('2026-11-02'), aberta('2026-12-01')]); // a de hoje ainda não é atraso
+    m.db.notificacaoExtrajudicial.create.mockResolvedValue({ id: 'n-9' });
+
+    await m.service.gerarNotificacao('c-max', 'u1');
+
+    const enc = encargoHojeDaFatura(
+      [{ valor: 94200, diasAtraso: 36, taxaMultaPercent: 2, taxaJurosMensalPercent: 1 }, { valor: 94200, diasAtraso: 29, taxaMultaPercent: 2, taxaJurosMensalPercent: 1 }],
+      { saldo: 0, diasAtraso: 0 },
+    );
+    const debito = 94200 * 2 + enc.multa + enc.atualizacao;
+    const criado = m.db.notificacaoExtrajudicial.create.mock.calls[0][0].data;
+    expect(criado).toMatchObject({ contratoId: 'c-max', origem: 'gerada', dataNotificacao: D('2026-12-01'), semanasAtraso: 5 });
+    expect(Number(criado.valor)).toBe(debito / 100);
+    expect(m.db.parcela.findMany.mock.calls[0][0].where).toMatchObject({ contratoId: 'c-max', status: null, acordoId: null });
+    const envio = m.zapSign.criarDocumentoPdf.mock.calls[0][0];
+    expect(envio.externalId).toBe('notificacao:n-9');
+    expect(envio.signatarios).toEqual([expect.objectContaining({ papel: 'azit', nome: 'João Pedro Pires Vargas', qualificacao: 'notificante' })]);
+    expect(m.db.notificacaoExtrajudicial.update).toHaveBeenCalledWith({ where: { id: 'n-9' }, data: expect.objectContaining({ arquivoRef: 'notificacao-n-9.pdf', docToken: 'doc-123', simulado: false }) });
+    expect(m.db.logAuditoria.create).toHaveBeenCalledWith({ data: expect.objectContaining({ acao: 'notificacao_gerada', entidadeId: 'c-max' }) });
+  });
+
+  it('não gera outra enquanto há uma esperando assinatura; sem parcela vencida não há o que notificar', async () => {
+    const m = montar();
+    m.db.contratoCredito.findFirst.mockResolvedValue(contratoMax);
+    m.db.notificacaoExtrajudicial.findFirst.mockResolvedValue({ id: 'n-pend' });
+    await expect(m.service.gerarNotificacao('c-max', 'u1')).rejects.toMatchObject({ response: { erro: 'notificacao_em_assinatura' } });
+    m.db.notificacaoExtrajudicial.findFirst.mockResolvedValue(null);
+    m.db.parcela.findMany.mockResolvedValue([aberta('2026-12-08')]);
+    await expect(m.service.gerarNotificacao('c-max', 'u1')).rejects.toMatchObject({ response: { erro: 'sem_atraso' } });
+    expect(m.db.notificacaoExtrajudicial.create).not.toHaveBeenCalled();
+  });
+
+  it('ZapSign falhou: a notificação não fica pela metade', async () => {
+    const m = montar();
+    m.db.contratoCredito.findFirst.mockResolvedValue(contratoMax);
+    m.db.notificacaoExtrajudicial.findFirst.mockResolvedValue(null);
+    m.db.parcela.findMany.mockResolvedValue([aberta('2026-10-26')]);
+    m.db.notificacaoExtrajudicial.create.mockResolvedValue({ id: 'n-10' });
+    m.zapSign.criarDocumentoPdf.mockRejectedValue(new Error('HTTP 401'));
+    await expect(m.service.gerarNotificacao('c-max', 'u1')).rejects.toMatchObject({ response: { erro: 'notificacao_falhou' } });
+    expect(m.db.notificacaoExtrajudicial.delete).toHaveBeenCalledWith({ where: { id: 'n-10' } });
+  });
+
+  it('assinada (webhook): baixa o PDF assinado, passa a valer e carimba o início da recuperação', async () => {
+    const m = montar();
+    m.db.notificacaoExtrajudicial.findFirst.mockResolvedValue({
+      id: 'n-9', contratoId: 'c-max', origem: 'gerada', dataNotificacao: D('2026-12-01'), docToken: 'doc-123', simulado: false, assinadaEm: null, deletedAt: null,
+      arquivoRef: 'notificacao-n-9.pdf', contrato: { id: 'c-max', numero: '202510002', recuperacaoIniciadaEm: null },
+    });
+    await expect(m.service.processarEventoNotificacao({ event_type: 'doc_signed', token: 'doc-123' })).resolves.toBe(true);
+    expect(m.zapSign.baixarArquivo).toHaveBeenCalledWith('https://zapsign/assinado.pdf');
+    expect(m.db.notificacaoExtrajudicial.update).toHaveBeenCalledWith({ where: { id: 'n-9' }, data: expect.objectContaining({ arquivoRef: 'notificacao-n-9-assinada.pdf', assinadaEm: expect.any(Date) }) });
+    expect(m.db.contratoCredito.update).toHaveBeenCalledWith({ where: { id: 'c-max' }, data: { recuperacaoIniciadaEm: new Date('2026-12-01T15:00:00.000Z') } });
+  });
+
+  it('token que não é de notificação: devolve false para o webhook seguir adiante', async () => {
+    const m = montar();
+    m.db.notificacaoExtrajudicial.findFirst.mockResolvedValue(null);
+    await expect(m.service.processarEventoNotificacao({ event_type: 'doc_signed', token: 'outro' })).resolves.toBe(false);
+    await expect(m.service.processarEventoNotificacao({ event_type: 'doc_signed', external_id: 'protesto:x' })).resolves.toBe(false);
+  });
+
+  it('gerada e ainda sem assinatura não serve ao protesto', async () => {
+    const m = montar();
+    m.db.contratoCredito.findFirst.mockResolvedValue(contratoElizabete([{ v: '2026-10-26', status: null }]));
+    m.db.protesto.findFirst.mockResolvedValue(null);
+    m.db.notificacaoExtrajudicial.findFirst.mockResolvedValue({ id: 'n-9', contratoId: 'c-eliz', origem: 'gerada', assinadaEm: null, dataNotificacao: D('2026-11-30'), protestos: [] });
+    await expect(m.service.preparar('c-eliz', { notificacaoId: 'n-9' }, 'u1')).rejects.toMatchObject({ response: { erro: 'notificacao_sem_assinatura' } });
+    expect(m.db.protesto.create).not.toHaveBeenCalled();
+  });
+
+  it('o texto cita as cláusulas do contrato onde cada assunto está — sem campo por preencher', () => {
+    const html = htmlNotificacao({
+      data: '7 de dezembro de 2026', notificado: 'Max Vieira Monteiro, brasileiro(a), portador(a) do CPF nº 058.234.055-10',
+      contrato: { numero: '202510002', dataExtenso: '1º de outubro de 2025' },
+      veiculo: { descricao: 'HYUNDAI HB20S', marcaModelo: 'HYUNDAI HB20S', placa: 'SII9B17', cor: 'PRATA', anoModelo: '2023/2024', renavam: '1', chassi: '2' },
+      semanasAtraso: 40, debito: 3412345,
+    });
+    expect(html).toContain('parcelas pactuadas na Cláusula 3.2');
+    expect(html).toContain('previstos na Cláusula 3.6');
+    expect(html).toContain('conforme previsto na Cláusula 8.1');
+    expect(html).toContain('Cláusulas 8.4 e 8.4.1');
+    expect(html).toContain('conforme a Cláusula 8.3');
+    expect(html).toContain('Cláusulas 12.1 e 12.3');
+    expect(html).toContain(`(${valorPorExtenso(3412345)})`);
+    expect(html).toContain('40 (quarenta) semanas');
+    expect(html).toContain('contato@azitmove.com.br');
+    expect(html).not.toMatch(/\[[A-ZÁÉÍÓÚ ]+\]/); // nada de "[NÚMEROS DAS CLÁUSULAS]"
+    expect(html).not.toContain('popcarros');
   });
 });
