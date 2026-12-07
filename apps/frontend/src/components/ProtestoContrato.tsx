@@ -283,9 +283,11 @@ export function BlocoProtesto({ contratoId, numero }: { contratoId: string; nume
   }
   const av = d.avaliacao;
   const leitura = av.disponivel
-    ? <>A parcela mais antiga em aberto venceu em <b>{dataBR(av.maisAntiga)}</b> ({av.diasAtraso} dias) e nenhuma mais recente foi paga: <b>pode ser protestado</b>.</>
+    ? av.pagouMaisRecente
+      ? <>Há parcela em aberto desde {dataBR(av.maisAntiga)}; a última paga venceu em {dataBR(av.ultimaPaga)} e desde <b>{dataBR(av.semPagarDesde)}</b> ({av.diasSemPagar} dias) o cliente não paga: <b>pode ser protestado</b>.</>
+      : <>A parcela mais antiga em aberto venceu em <b>{dataBR(av.maisAntiga)}</b> ({av.diasAtraso} dias) e nenhuma mais recente foi paga: <b>pode ser protestado</b>.</>
     : av.pagouMaisRecente
-      ? <>Há parcela em aberto desde {dataBR(av.maisAntiga)}, mas o cliente <b>pagou parcela mais recente</b> — está pagando, não entra no protesto.</>
+      ? <>Há parcela em aberto desde {dataBR(av.maisAntiga)}, mas o cliente <b>pagou parcela mais recente</b> (vencida em {dataBR(av.ultimaPaga)}){av.diasSemPagar > 0 ? <> e está sem pagar há {av.diasSemPagar} dia(s)</> : null} — só entra no protesto com <b>{av.diasMinimos} dias</b> sem pagar.</>
       : av.diasAtraso > 0
         ? <>A parcela mais antiga em aberto tem {av.diasAtraso} dia(s) de atraso; o protesto é a partir de <b>{av.diasMinimos} dias</b>.</>
         : <>Sem parcela vencida em aberto.</>;

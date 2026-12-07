@@ -105,12 +105,12 @@ export class ProtestoService implements OnModuleInit {
       },
     });
     const lista: LinhaParaProtestar[] = [];
-    const fora: { contratoId: string; numero: string; titular: string; diasAtraso: number }[] = [];
+    const fora: { contratoId: string; numero: string; titular: string; diasAtraso: number; diasSemPagar: number; semPagarDesde: string | null }[] = [];
     for (const c of contratos) {
       const av = this.avaliar(c.parcelas, hoje);
       if (av.diasAtraso < DIAS_PROTESTO_DISPONIVEL) continue;
       if (!av.disponivel) {
-        fora.push({ contratoId: c.id, numero: c.numero, titular: c.conta.titular.nome, diasAtraso: av.diasAtraso });
+        fora.push({ contratoId: c.id, numero: c.numero, titular: c.conta.titular.nome, diasAtraso: av.diasAtraso, diasSemPagar: av.diasSemPagar, semPagarDesde: av.semPagarDesde });
         continue;
       }
       const livre = c.notificacoesExtrajudiciais.find((n) => n.protestos.length === 0) ?? null;
@@ -125,6 +125,8 @@ export class ProtestoService implements OnModuleInit {
         veiculo: c.ativo ? `${c.ativo.descricao} · ${c.ativo.placa ?? '—'}` : '—',
         diasAtraso: av.diasAtraso,
         maisAntiga: av.maisAntiga,
+        semPagarDesde: av.semPagarDesde,
+        diasSemPagar: av.diasSemPagar,
         emRecuperacao: !!c.recuperacaoIniciadaEm,
         notificacao: notifLinha ? { id: notifLinha.id, data: dataCalendarioUTC(notifLinha.dataNotificacao) } : null,
         protestoEmAndamento: andamento ? { id: andamento.id, situacao: SituacaoProtesto[andamento.situacao] } : null,
@@ -234,7 +236,7 @@ export class ProtestoService implements OnModuleInit {
       throw new UnprocessableEntityException({
         erro: 'fora_da_regra',
         mensagem: av.pagouMaisRecente
-          ? 'O cliente pagou parcela mais recente que a atrasada — está pagando, não entra no protesto (§35.2)'
+          ? `O cliente pagou parcela mais recente que a atrasada e está sem pagar há ${av.diasSemPagar} dia(s) — o protesto é a partir de ${DIAS_PROTESTO_DISPONIVEL} sem pagar (§35.2)`
           : `A parcela mais antiga tem ${av.diasAtraso} dia(s) de atraso — o protesto é a partir de ${DIAS_PROTESTO_DISPONIVEL}`,
       });
     }
@@ -570,6 +572,8 @@ export interface LinhaParaProtestar {
   veiculo: string;
   diasAtraso: number;
   maisAntiga: string | null;
+  semPagarDesde: string | null; // 1ª parcela em aberto depois da última paga (§35.2, 07/12)
+  diasSemPagar: number;
   emRecuperacao: boolean;
   notificacao: { id: string; data: string } | null; // notificação ainda não usada por um protesto
   protestoEmAndamento: { id: string; situacao: string } | null;

@@ -68,13 +68,13 @@ export function ProtestosPage() {
           {aba === 'para' && (
             <>
               <p className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
-                Contratos de carro ativos com parcela em aberto há <b>{para.data?.diasMinimos ?? 31} dias ou mais</b> e sem pagamento de parcela mais recente. O protesto leva só a dívida do carro: as parcelas do contrato vencidas até a data da notificação extrajudicial (reembolsos e outros contratos da conta ficam de fora).
+                Contratos de carro ativos sem pagar há <b>{para.data?.diasMinimos ?? 31} dias ou mais</b>, contando da primeira parcela em aberto depois da última paga. O protesto leva só a dívida do carro: as parcelas do contrato vencidas até a data da notificação extrajudicial (reembolsos e outros contratos da conta ficam de fora).
               </p>
               <Tabela
                 colunas={[
                   { chave: 'titular', titulo: 'Cliente', celular: 'titulo', render: (l: LinhaParaProtestar) => <Link to={`/contratos/${l.contratoId}`} style={{ color: 'var(--text-primary)' }}>{l.titular}</Link> },
                   { chave: 'contrato', titulo: 'Contrato · veículo', celular: 'subtitulo', render: (l: LinhaParaProtestar) => `${l.numero} · ${l.veiculo}` },
-                  { chave: 'atraso', titulo: 'Atraso', celular: 'campo', classe: 'tabular-nums', render: (l: LinhaParaProtestar) => `${l.diasAtraso} dias (desde ${dataBR(l.maisAntiga)})` },
+                  { chave: 'atraso', titulo: 'Atraso', celular: 'campo', classe: 'tabular-nums', render: (l: LinhaParaProtestar) => (l.semPagarDesde && l.semPagarDesde !== l.maisAntiga ? `${l.diasAtraso} dias (desde ${dataBR(l.maisAntiga)}) · sem pagar desde ${dataBR(l.semPagarDesde)}` : `${l.diasAtraso} dias (desde ${dataBR(l.maisAntiga)})`) },
                   { chave: 'notif', titulo: 'Notificação', celular: 'campo', classe: 'tabular-nums', render: (l: LinhaParaProtestar) => (l.notificacao ? dataBR(l.notificacao.data) : '—') },
                   { chave: 'etapa', titulo: 'Etapa', celular: 'campo', render: (l: LinhaParaProtestar) => (l.protestoEmAndamento ? `${ETAPA[l.etapa]} · ${l.protestoEmAndamento.situacao}` : ETAPA[l.etapa]) },
                 ]}
@@ -91,7 +91,7 @@ export function ProtestosPage() {
               />
               {fora.length > 0 && (
                 <p className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-                  Fora da lista por terem pago parcela mais recente (modelo antigo de fatura): {fora.map((f) => `${f.titular} (${f.numero}, ${f.diasAtraso} dias)`).join(' · ')}.
+                  Fora da lista por estarem pagando as parcelas recentes (modelo antigo de fatura) — entram quando ficarem {para.data?.diasMinimos ?? 31} dias sem pagar: {fora.map((f) => `${f.titular} (${f.numero}, ${f.diasAtraso} dias de atraso, ${f.diasSemPagar} sem pagar)`).join(' · ')}.
                 </p>
               )}
             </>

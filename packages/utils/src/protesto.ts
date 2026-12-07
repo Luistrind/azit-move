@@ -17,21 +17,38 @@ export interface AvaliacaoProtesto {
   diasAtraso: number; // da parcela aberta mais antiga (0 = nada vencido)
   maisAntiga: string | null; // vencimento da parcela aberta mais antiga
   pagouMaisRecente: boolean; // pagou alguma parcela que venceu DEPOIS da mais antiga
+  ultimaPaga: string | null; // vencimento da parcela paga mais recente
+  semPagarDesde: string | null; // vencimento da 1ª parcela em aberto depois da última paga
+  diasSemPagar: number; // dias desde semPagarDesde (0 = nada vencido depois da última paga)
 }
 
 /**
- * Entra na lista "Para protestar" (§35.2) quem tem parcela vencida e não paga há
- * DIAS_PROTESTO_DISPONIVEL dias ou mais E não pagou nenhuma parcela que venceu
- * depois dela. Quem paga a semana mais recente e deixa a antiga para trás (modelo
- * antigo de fatura) está pagando — não entra.
+ * Entra na lista "Para protestar" (§35.2, ajuste Luís 07/12) quem está sem pagar
+ * há DIAS_PROTESTO_DISPONIVEL dias ou mais, contando da PRIMEIRA parcela em
+ * aberto depois da última paga. Quem paga a semana mais recente e deixa a antiga
+ * para trás (modelo antigo de fatura) está pagando — o atraso depois da última
+ * paga é curto, não entra. Se o pagamento das recentes também parou há 31 dias
+ * ou mais (caso Max), volta à regra.
  */
 export function avaliarProtesto(parcelas: ParcelaParaProtesto[], hoje: string): AvaliacaoProtesto {
   const vencidas = parcelas.filter((p) => p.aberta && p.vencimento < hoje).map((p) => p.vencimento).sort();
   const maisAntiga = vencidas[0] ?? null;
-  if (!maisAntiga) return { disponivel: false, diasAtraso: 0, maisAntiga: null, pagouMaisRecente: false };
+  const pagas = parcelas.filter((p) => p.paga).map((p) => p.vencimento).sort();
+  const ultimaPaga = pagas[pagas.length - 1] ?? null;
+  if (!maisAntiga) return { disponivel: false, diasAtraso: 0, maisAntiga: null, pagouMaisRecente: false, ultimaPaga, semPagarDesde: null, diasSemPagar: 0 };
   const diasAtraso = diasCalendarioEntre(maisAntiga, hoje);
-  const pagouMaisRecente = parcelas.some((p) => p.paga && p.vencimento > maisAntiga);
-  return { disponivel: diasAtraso >= DIAS_PROTESTO_DISPONIVEL && !pagouMaisRecente, diasAtraso, maisAntiga, pagouMaisRecente };
+  const pagouMaisRecente = ultimaPaga !== null && ultimaPaga > maisAntiga;
+  const semPagarDesde = vencidas.find((v) => ultimaPaga === null || v > ultimaPaga) ?? null;
+  const diasSemPagar = semPagarDesde ? diasCalendarioEntre(semPagarDesde, hoje) : 0;
+  return {
+    disponivel: diasSemPagar >= DIAS_PROTESTO_DISPONIVEL,
+    diasAtraso,
+    maisAntiga,
+    pagouMaisRecente,
+    ultimaPaga,
+    semPagarDesde,
+    diasSemPagar,
+  };
 }
 
 export interface ItemProtestavel {

@@ -43,7 +43,16 @@ export interface NotificacaoExtrajudicial {
 
 export interface ProtestoDoContrato {
   podeRegistrarNotificacao: boolean;
-  avaliacao: { disponivel: boolean; diasAtraso: number; maisAntiga: string | null; pagouMaisRecente: boolean; diasMinimos: number };
+  avaliacao: {
+    disponivel: boolean;
+    diasAtraso: number;
+    maisAntiga: string | null;
+    pagouMaisRecente: boolean;
+    ultimaPaga: string | null;
+    semPagarDesde: string | null;
+    diasSemPagar: number;
+    diasMinimos: number;
+  };
   notificacoes: NotificacaoExtrajudicial[];
   protestos: Protesto[];
 }
@@ -56,6 +65,8 @@ export interface LinhaParaProtestar {
   veiculo: string;
   diasAtraso: number;
   maisAntiga: string | null;
+  semPagarDesde: string | null;
+  diasSemPagar: number;
   emRecuperacao: boolean;
   notificacao: { id: string; data: string } | null;
   protestoEmAndamento: { id: string; situacao: string } | null;
@@ -66,7 +77,7 @@ export interface ParaProtestar {
   hoje: string;
   diasMinimos: number;
   lista: LinhaParaProtestar[];
-  fora: { contratoId: string; numero: string; titular: string; diasAtraso: number }[];
+  fora: { contratoId: string; numero: string; titular: string; diasAtraso: number; diasSemPagar: number; semPagarDesde: string | null }[];
 }
 
 async function abrirPdf(url: string): Promise<void> {

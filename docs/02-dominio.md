@@ -4804,9 +4804,13 @@ Entra na lista **"Para protestar"** o contrato que, no dia:
    **cronograma do contrato** (vencimento de cada parcela), não nas faturas da conta — constante única
    `DIAS_PROTESTO_DISPONIVEL = 31` em `@azit/utils` (casa com a cláusula 8.4: inadimplência acima de
    30 dias);
-3. **não pagou nenhuma parcela que venceu depois dela.** Quem está no modelo antigo de fatura, paga a
-   semana mais recente e deixa a antiga para trás, **não entra** — está pagando, só carrega um
-   atraso velho.
+3. **está sem pagar há 31 dias ou mais, contando da primeira parcela em aberto depois da última
+   paga.** *(Ajuste Luís, 07/12 — caso Max 202510002: deixou a 22ª para trás, pagou até a 29ª e
+   parou em junho; a regra anterior, "não pagou nenhuma parcela mais recente", o deixava de fora
+   para sempre por causa de um buraco antigo.)* Quem está no modelo antigo de fatura e paga a
+   semana mais recente continua **fora** — o atraso "depois da última paga" dele é curto; está
+   pagando, só carrega um atraso velho. Quando o pagamento das recentes também para há 31 dias ou
+   mais, ele **volta** à regra. Sem nenhuma parcela paga, conta da mais antiga em aberto.
 
 A régua mostra o caso; a lista explica por que cada contrato está nela (dias de atraso da mais
 antiga, data da notificação).
