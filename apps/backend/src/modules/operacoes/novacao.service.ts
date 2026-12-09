@@ -1007,7 +1007,7 @@ export class NovacaoService implements OnModuleInit {
       saldoVeiculo: `R$ ${reaisBR(sim.decomposicao.parteVeiculo.total)}`,
       saldoVeiculoExtenso: valorPorExtenso(sim.decomposicao.parteVeiculo.total),
       trocaLinha: sim.troca
-        ? `\n\nA operação inclui TROCA DE VEÍCULO: sai o veículo ${sim.troca.saiDescricao} (valor de cadastro R$ ${reaisBR(sim.troca.saiValor)}), devolvido à CREDORA, e entra o veículo ${sim.troca.entraDescricao} (valor de cadastro R$ ${reaisBR(sim.troca.entraValor)}); o ajuste de R$ ${reais(Math.abs(sim.troca.ajuste))} ${sim.troca.ajuste >= 0 ? 'soma-se ao' : 'deduz-se do'} saldo-base.`
+        ? `\n\nA operação inclui TROCA DE VEÍCULO: sai o veículo ${sim.troca.saiDescricao} (${sim.troca.saiFipe && sim.troca.depreciacao ? `FIPE de ${sim.troca.saiFipe.referencia} R$ ${reaisBR(sim.troca.saiFipe.valor)} × ${Math.round(sim.troca.depreciacao.percentual * 100)}% pelo tempo de uso = R$ ${reaisBR(sim.troca.saiValor)}` : `valor de cadastro R$ ${reaisBR(sim.troca.saiValor)}`}), devolvido à CREDORA, e entra o veículo ${sim.troca.entraDescricao} (${sim.troca.entraFipe ? `FIPE de ${sim.troca.entraFipe.referencia}` : 'valor de cadastro'} R$ ${reaisBR(sim.troca.entraValor)}); o ajuste de R$ ${reais(Math.abs(sim.troca.ajuste))} ${sim.troca.ajuste >= 0 ? 'soma-se ao' : 'deduz-se do'} saldo-base.`
         : '',
       acrescimoLinha: sim.acrescimo > 0
         ? `\n\nAo saldo da parte do veículo soma-se o acréscimo de R$ ${reais(sim.acrescimo)} (${valorPorExtenso(sim.acrescimo)}), a título de ${sim.acrescimoMotivo ?? 'acréscimo acordado entre as partes'}, que o CLIENTE reconhece como devido.`

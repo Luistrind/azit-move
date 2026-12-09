@@ -712,6 +712,13 @@ link para o detalhe).
 #### PATCH `/api/v1/acordos/:id/cancelar`
 Cancela um acordo em rascunho.
 
+**Troca de veículo com depreciação (doc 02 §7.7b, 09/12).** Com `trocaAtivoId`, a simulação
+consulta a FIPE oficial do mês dos dois carros e devolve `troca` com `entraValor` (FIPE 100%),
+`saiValor` (FIPE × percentual pelo tempo com o carro), `ajuste` (entra − sai), `entraFipe` e
+`saiFipe` (`{ valor, referencia, modelo, codigo }`) e `depreciacao` (`{ entrega, simulacao,
+mesesCompletos, faixa, percentual }`). Sem FIPE de algum dos carros: 422 `fipe_indisponivel`
+(mensagem com o motivo). Novações anteriores não têm `saiFipe`/`depreciacao`.
+
 #### PATCH `/api/v1/novacoes/:id/primeira-parcela`
 Troca a data da 1ª parcela do contrato novo enquanto a novação está *Aguardando assinatura* e
 ninguém assinou (doc 02 §7.7b, 15/10). Body `{ "dataPrimeiraParcela": "AAAA-MM-DD" }` (futuro).

@@ -1179,6 +1179,29 @@ A fórmula é aplicada parcela a parcela. O valor de quitação total é a soma 
 > do que entra − do que sai (**valor de cadastro = valor de venda = FIPE**, confirmado pelo Luís
 > em 09/10/2026), C1 nasce com o veículo novo (reservado EM_CONTRATO), o antigo volta ao
 > estoque na ativação; proteção veicular do C1 nasce sobre o veículo NOVO.
+> **Troca com depreciação do veículo devolvido (decisão Luís, 2026-12-09 — substitui o ajuste
+> por valor de cadastro acima):** na troca a Azit não recompra o carro do cliente pela FIPE cheia.
+> O ajuste passa a ser **FIPE do mês do veículo que ENTRA (100%) − FIPE do mês do veículo que SAI ×
+> percentual de uso**, com as duas FIPE consultadas na tabela oficial da Fundação (integração da
+> §26.11) no momento da simulação — nunca o valor de cadastro, nunca digitado. Percentual pelo
+> tempo com o carro, da **entrega** (entrada paga do 1º contrato do cliente com aquele veículo,
+> na mesma conta, seguindo a cadeia de novações sem troca; sem entrada registrada, a data do
+> contrato) até o **dia da simulação**, em meses de calendário com limite inclusivo:
+>
+> | Tempo com o carro | Vale do FIPE do carro devolvido |
+> |---|---|
+> | até 6 meses | 90% |
+> | mais de 6 até 12 meses | 80% |
+> | mais de 12 até 18 meses | 70% |
+> | mais de 18 meses | 60% (piso) |
+>
+> Valor considerado arredondado ao centavo. A FIPE consultada (valor, mês de referência, modelo),
+> a data da entrega, o tempo e o percentual ficam congelados no snapshot e aparecem na simulação,
+> na proposta e no dossiê da aprovação. FIPE indisponível (Fundação fora do ar, modelo sem
+> correspondência) **barra a simulação com o motivo** — não há troca pelo valor de cadastro. A
+> fórmula existe uma vez em `packages/utils` (Regra 16). Divergência conhecida: o jurídico
+> (Sebastião, 14/10) sugeriu abater proporcionalmente o que foi pago no carro anterior como
+> entrada; Luís decidiu pela depreciação da FIPE.
 > **Acréscimo ao saldo (decisão Luís, 2026-10-09):** a simulação aceita um valor que SOMA à
 > dívida novada, com motivo obrigatório — o caso típico é o orçamento da avaria do veículo
 > devolvido na troca. Entra no saldo-base (antes do desconto; a taxa inicial incide sobre ele),

@@ -5,6 +5,9 @@ import {
   ComponenteNovacao,
   ComposicaoCoberta,
   decomporSaldoNovacao,
+  depreciacaoTroca,
+  valorTrocaDepreciado,
+  diaBrasil,
   dataCalendarioUTC,
   dataHojeBrasil,
   diasAtrasoCalendario,
@@ -20,6 +23,7 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { CatalogoFonteService } from '../catalogo/catalogo-fonte.service';
 import { ContaFaturaService } from '../faturamento/conta-fatura.service';
+import { FipeService } from '../fipe/fipe.service';
 
 const cent = (d: Prisma.Decimal | null): number =>
   d !== null ? Math.round(Number(d.toString()) * 100) : 0;
@@ -50,6 +54,16 @@ const frac = (d: Prisma.Decimal | null | undefined): number =>
 //   - legado: taxaDescontoQuitacao; RP sem versão: encargo mensal do produto
 //     reembolso no Catálogo; acordo: encargo mensal congelado no snapshot.
 // ============================================================
+// Troca de veículo congelada no snapshot (F3; depreciação 09/12). entraValor/
+// saiValor são os valores CONSIDERADOS (entra = FIPE 100%; sai = FIPE × %).
+export interface TrocaNovacao {
+  ativoEntraId: string; entraDescricao: string; entraValor: number;
+  ativoSaiId: string; saiDescricao: string; saiValor: number; ajuste: number;
+  entraFipe?: { valor: number; referencia: string; modelo: string; codigo: string };
+  saiFipe?: { valor: number; referencia: string; modelo: string; codigo: string };
+  depreciacao?: { entrega: string; simulacao: string; mesesCompletos: number; faixa: string; percentual: number };
+}
+
 @Injectable()
 export class NovacaoDecomposicaoService {
   constructor(
@@ -57,6 +71,8 @@ export class NovacaoDecomposicaoService {
     private readonly catalogoFonte: CatalogoFonteService,
     // Fatura Azit F2 (doc 02 §32.12 item 12): saldo do motor por item/parcela.
     private readonly contaFatura: ContaFaturaService,
+    // Troca de veículo (doc 02 §7.7b, 09/12): FIPE do mês dos dois carros.
+    private readonly fipe: FipeService,
   ) {}
 
   // Taxa mensal de origem + comissão recorrente POR PARCELA congelada, por
@@ -443,43 +459,40 @@ export class NovacaoDecomposicaoService {
           where: { id: atual.id },
           select: {
             catalogoVersaoRef: true,
-            ativo: { select: { id: true, descricao: true, valorVenda: true } },
+            ativo: { select: { id: true, descricao: true, valorVenda: true, marca: true, modelo: true, fipeModelo: true, anoModelo: true, anoFabricacao: true } },
           },
         })
       : null;
 
-    // Troca de veículo (F3 — A5, decisão Luís 13/09): o veículo novo deve
-    // estar DISPONÍVEL no Estoque; o ajuste vem dos valores de CADASTRO
-    // (valorVenda — referência FIPE do ativo): entra − sai. Nada informado
-    // livremente pelo operador.
-    let troca: null | {
-      ativoEntraId: string; entraDescricao: string; entraValor: number;
-      ativoSaiId: string; saiDescricao: string; saiValor: number; ajuste: number;
-    } = null;
+    // Troca de veículo (F3 — A5; depreciação: doc 02 §7.7b, decisão Luís 09/12):
+    // o veículo novo deve estar DISPONÍVEL no Estoque. O ajuste é FIPE do mês do
+    // que ENTRA (100%) − FIPE do mês do que SAI × percentual pelo tempo com o
+    // carro (entrega → hoje). Nada informado pelo operador; sem FIPE, sem troca.
+    let troca: null | TrocaNovacao = null;
     if (dto.trocaAtivoId) {
       if (!contratoAtual?.ativo) {
         throw new UnprocessableEntityException({ erro: 'sem_veiculo_atual', mensagem: 'A conta não tem veículo vigente para trocar' });
       }
+      const sai = contratoAtual.ativo;
       const novo = await this.prisma.db.ativo.findFirst({
         where: { id: dto.trocaAtivoId, deletedAt: null },
-        select: { id: true, descricao: true, status: true, valorVenda: true },
+        select: { id: true, descricao: true, status: true, marca: true, modelo: true, fipeModelo: true, anoModelo: true, anoFabricacao: true },
       });
       if (!novo) throw new UnprocessableEntityException({ erro: 'ativo_invalido', mensagem: 'Veículo da troca não encontrado' });
       if (novo.status !== 'DISPONIVEL') {
         throw new UnprocessableEntityException({ erro: 'ativo_indisponivel', mensagem: `O veículo da troca precisa estar DISPONÍVEL no estoque (está ${novo.status})` });
       }
-      const entraValor = novo.valorVenda ? Math.round(Number(novo.valorVenda.toString()) * 100) : 0;
-      const saiValor = contratoAtual.ativo.valorVenda ? Math.round(Number(contratoAtual.ativo.valorVenda.toString()) * 100) : 0;
-      if (entraValor <= 0 || saiValor <= 0) {
-        throw new UnprocessableEntityException({
-          erro: 'valor_cadastro_ausente',
-          mensagem: 'A troca exige valor de cadastro (valor de venda/FIPE) preenchido nos DOIS veículos — complete o cadastro do ativo',
-        });
-      }
+      const [fipeSai, fipeEntra] = await Promise.all([this.fipeDoMes(sai), this.fipeDoMes(novo)]);
+      const entrega = await this.entregaDoVeiculo(contaId, sai.id);
+      const dep = depreciacaoTroca(entrega, hojeISO);
+      const saiValor = valorTrocaDepreciado(fipeSai.valor, dep.percentual);
       troca = {
-        ativoEntraId: novo.id, entraDescricao: novo.descricao, entraValor,
-        ativoSaiId: contratoAtual.ativo.id, saiDescricao: contratoAtual.ativo.descricao, saiValor,
-        ajuste: entraValor - saiValor,
+        ativoEntraId: novo.id, entraDescricao: novo.descricao, entraValor: fipeEntra.valor,
+        entraFipe: { valor: fipeEntra.valor, referencia: fipeEntra.referencia, modelo: fipeEntra.modelo, codigo: fipeEntra.codigo },
+        ativoSaiId: sai.id, saiDescricao: sai.descricao, saiValor,
+        saiFipe: { valor: fipeSai.valor, referencia: fipeSai.referencia, modelo: fipeSai.modelo, codigo: fipeSai.codigo },
+        depreciacao: { entrega, simulacao: hojeISO, mesesCompletos: dep.mesesCompletos, faixa: dep.faixa, percentual: dep.percentual },
+        ajuste: fipeEntra.valor - saiValor,
       };
     }
     // Prazo em meses → parcelas pelo fator padrão do Catálogo (4,3452/2,1726).
@@ -568,4 +581,28 @@ export class NovacaoDecomposicaoService {
       excecoes,
     };
   }
+
+  // FIPE do mês (tabela oficial, §26.11) para a troca — pelo modelo FIPE já
+  // casado no cadastro quando houver; sem correspondência, barra com o motivo.
+  private async fipeDoMes(a: { descricao: string; marca: string | null; modelo: string | null; fipeModelo: string | null; anoModelo: number | null; anoFabricacao: number | null }) {
+    if (!this.fipe) throw new UnprocessableEntityException({ erro: 'fipe_indisponivel', mensagem: 'Consulta à FIPE indisponível' });
+    const r = await this.fipe.consultar({ marca: a.marca, modelo: a.fipeModelo ?? a.modelo, anoModelo: a.anoModelo ?? a.anoFabricacao });
+    if (!r.ok) {
+      throw new UnprocessableEntityException({ erro: 'fipe_indisponivel', mensagem: `Sem FIPE do mês para ${a.descricao}: ${r.motivo}. A troca usa a FIPE oficial — corrija marca/modelo/ano no cadastro do veículo ou tente mais tarde.` });
+    }
+    return { valor: r.fipe.valor, referencia: r.fipe.referencia, modelo: r.fipe.modeloFipe, codigo: r.fipe.codigoFipe };
+  }
+
+  // Entrega do veículo ao cliente (doc 02 §7.7b, 09/12): 1º contrato da conta
+  // com aquele carro na cadeia de novações sem troca (vigente ou encerrado por
+  // NOVAÇÃO); data = entrada paga, sem ela a data do contrato.
+  private async entregaDoVeiculo(contaId: string, ativoId: string): Promise<string> {
+    const contratos = await this.prisma.db.contratoCredito.findMany({
+      where: { contaId, ativoId, deletedAt: null, OR: [{ status: { not: 'ENCERRADO' } }, { motivoEncerramento: 'NOVACAO' }] },
+      select: { entradaPagaEm: true, dataAssinatura: true },
+    });
+    const datas = contratos.map((c) => diaBrasil(c.entradaPagaEm ?? c.dataAssinatura)).sort();
+    return datas[0] ?? dataHojeBrasil();
+  }
+
 }

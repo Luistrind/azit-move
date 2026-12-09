@@ -99,7 +99,7 @@ export function DecomposicaoNovacao({ d, titulo }: { d: NovacaoDetalhe; titulo?:
             <Campo label="Taxa inicial" valor={formatCurrency(sim.taxaInicial)} />
             <Campo label="Desconto (comitê)" valor={d.termos?.desconto ? formatCurrency(d.termos.desconto) : '—'} />
             <Campo label="Acréscimo" valor={d.termos?.acrescimo ? `${formatCurrency(d.termos.acrescimo)} — ${d.termos.acrescimoMotivo ?? 'sem motivo'}` : '—'} />
-            <Campo label="Troca de veículo" valor={sim.troca ? `sai ${sim.troca.saiDescricao} · entra ${sim.troca.entraDescricao} (ajuste ${formatCurrency(sim.troca.ajuste)})` : 'não'} />
+            <Campo label="Troca de veículo" valor={sim.troca ? `sai ${sim.troca.saiDescricao}${sim.troca.saiFipe && sim.troca.depreciacao ? ` (FIPE ${formatCurrency(sim.troca.saiFipe.valor)} × ${Math.round(sim.troca.depreciacao.percentual * 100)}% = ${formatCurrency(sim.troca.saiValor)}, ${sim.troca.depreciacao.mesesCompletos} meses de uso)` : ` (${formatCurrency(sim.troca.saiValor)})`} · entra ${sim.troca.entraDescricao} (${sim.troca.entraFipe ? 'FIPE ' : ''}${formatCurrency(sim.troca.entraValor)}) · ajuste ${formatCurrency(sim.troca.ajuste)}` : 'não'} />
             <Campo label="Total a pagar" valor={formatCurrency(sim.totalAPagar)} />
           </div>
           <div className="text-[12px]" style={{ color: 'var(--text-body)' }}>

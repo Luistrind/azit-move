@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   decomporSaldoNovacao,
+  depreciacaoTroca,
+  valorTrocaDepreciado,
   precificarNovacao,
   ratearProporcional,
   reconstituirDividaAcordo,
@@ -429,5 +431,30 @@ describe('novação com fatura AZIT paga em parte (doc 02 §32.4-A)', () => {
 
   it('multa já paga e nenhum dia novo: encargo calculado ZERO vale (não cai na fórmula antiga)', () => {
     expect(valorarComponenteNovacao({ origem: 'x', valorNominal: 47_243, situacao: 'vencido', dias: 7, encargoCalculado: 0 })).toEqual({ valor: 47_243, ajuste: 0 });
+  });
+});
+
+describe('troca de veículo — depreciação do devolvido (doc 02 §7.7b, 09/12)', () => {
+  it('até 6 meses (inclusivo) vale 90%; um dia depois, 80%', () => {
+    expect(depreciacaoTroca('2026-06-09', '2026-12-09')).toEqual({ percentual: 0.9, mesesCompletos: 6, faixa: 'até 6 meses' });
+    expect(depreciacaoTroca('2026-06-09', '2026-12-10')).toEqual({ percentual: 0.8, mesesCompletos: 6, faixa: 'mais de 6 até 12 meses' });
+  });
+  it('faixas de 12 e 18 meses e o piso de 60%', () => {
+    expect(depreciacaoTroca('2025-12-09', '2026-12-09').percentual).toBe(0.8);
+    expect(depreciacaoTroca('2025-12-09', '2026-12-10').percentual).toBe(0.7);
+    expect(depreciacaoTroca('2025-06-09', '2026-12-09').percentual).toBe(0.7);
+    expect(depreciacaoTroca('2025-06-09', '2026-12-10')).toEqual({ percentual: 0.6, mesesCompletos: 18, faixa: 'mais de 18 meses' });
+    expect(depreciacaoTroca('2023-01-01', '2026-12-09').percentual).toBe(0.6);
+  });
+  it('entrega no mesmo dia ou dias antes: 90%', () => {
+    expect(depreciacaoTroca('2026-12-09', '2026-12-09')).toEqual({ percentual: 0.9, mesesCompletos: 0, faixa: 'até 6 meses' });
+  });
+  it('mês sem o dia cai no último dia (31/08 + 6 meses = 28/02)', () => {
+    expect(depreciacaoTroca('2025-08-31', '2026-02-28').percentual).toBe(0.9);
+    expect(depreciacaoTroca('2025-08-31', '2026-03-01').percentual).toBe(0.8);
+  });
+  it('valor considerado = FIPE × percentual, ao centavo', () => {
+    expect(valorTrocaDepreciado(7535800, 0.8)).toBe(6028640);
+    expect(valorTrocaDepreciado(5000001, 0.7)).toBe(3500001);
   });
 });

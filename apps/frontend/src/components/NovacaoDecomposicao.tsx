@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { formatCurrency, parcelasPorPrazoMeses } from '@azit/utils';
+import { FAIXAS_DEPRECIACAO_TROCA, formatCurrency, isoParaBR, parcelasPorPrazoMeses, PISO_DEPRECIACAO_TROCA } from '@azit/utils';
 import { operacoesService, ComponenteDecomposicao, SimulacaoNovacao } from '../services/operacoes.service';
 import { originacaoService } from '../services/originacao.service';
 import { reaisParaCentavos } from '../lib/valor';
@@ -253,8 +253,8 @@ function BlocoSimulacao({ contaId, frequenciaHerdada }: { contaId: string; frequ
   const [frequencia, setFrequencia] = useState<'semanal' | 'quinzenal' | 'mensal'>(frequenciaHerdada);
   const [recebimento, setRecebimento] = useState('');
   const [desconto, setDesconto] = useState('');
-  // Troca de veículo (F3 — A5): ativo DISPONÍVEL do estoque; ajuste pelo
-  // valor de cadastro (entra − sai), nunca informado livremente.
+  // Troca de veículo (F3 — A5): ativo DISPONÍVEL do estoque; ajuste pela FIPE
+  // do mês (entra 100% − sai depreciado pelo tempo de uso, doc 02 §7.7b, 09/12).
   const [trocaAtivoId, setTrocaAtivoId] = useState('');
   // Acréscimo ao saldo (09/10, Luís): ex.: orçamento da avaria do veículo
   // devolvido na troca — soma à dívida, com motivo obrigatório.
@@ -376,10 +376,15 @@ function BlocoSimulacao({ contaId, frequenciaHerdada }: { contaId: string; frequ
             <option value="">Manter o veículo atual</option>
             {disponiveis.data?.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.descricao}{a.placa ? ` · ${a.placa}` : ''}{a.valorVenda ? ` · ${formatCurrency(a.valorVenda)}` : ' · sem valor de cadastro'}
+                {a.descricao}{a.placa ? ` · ${a.placa}` : ''}
               </option>
             ))}
           </select>
+          {trocaAtivoId && (
+            <span className="max-w-[280px] text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              Valores pela FIPE do mês. O carro devolvido vale {Math.round(FAIXAS_DEPRECIACAO_TROCA[0].percentual * 100)}% até {FAIXAS_DEPRECIACAO_TROCA[0].ateMeses} meses com o cliente, {FAIXAS_DEPRECIACAO_TROCA.slice(1).map((f) => `${Math.round(f.percentual * 100)}% até ${f.ateMeses}`).join(', ')} e {Math.round(PISO_DEPRECIACAO_TROCA * 100)}% depois; o novo entra pela FIPE cheia.
+            </span>
+          )}
         </label>
         <label className="flex flex-col gap-[4px]">
           <span className="text-[11px] font-semibold" style={{ color: 'var(--text-label)' }}>Acréscimo ao saldo (R$) — ex.: avaria do veículo devolvido</span>
@@ -444,6 +449,12 @@ function BlocoSimulacao({ contaId, frequenciaHerdada }: { contaId: string; frequ
               {sim.troca && (
                 <div className="mb-[6px] rounded-[8px] px-[10px] py-[6px] text-[11.5px]" style={{ background: 'var(--info-bg)', color: 'var(--text-primary)' }}>
                   🔁 Troca: sai <b>{sim.troca.saiDescricao}</b> ({formatCurrency(sim.troca.saiValor)}) → entra <b>{sim.troca.entraDescricao}</b> ({formatCurrency(sim.troca.entraValor)})
+                  {sim.troca.saiFipe && sim.troca.depreciacao && (
+                    <div className="mt-[3px] text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      Devolvido: FIPE de {sim.troca.saiFipe.referencia} {formatCurrency(sim.troca.saiFipe.valor)} × {Math.round(sim.troca.depreciacao.percentual * 100)}% — {sim.troca.depreciacao.mesesCompletos} {sim.troca.depreciacao.mesesCompletos === 1 ? 'mês' : 'meses'} com o cliente desde {isoParaBR(sim.troca.depreciacao.entrega)} ({sim.troca.depreciacao.faixa}).
+                      {sim.troca.entraFipe && <> Novo: FIPE de {sim.troca.entraFipe.referencia}, 100%.</>}
+                    </div>
+                  )}
                 </div>
               )}
               <div className="flex flex-col gap-[3px]">

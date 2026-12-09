@@ -375,7 +375,15 @@ export interface SimulacaoNovacao {
   dataPrimeiraParcela: string;
   dataPrimeiraParcelaPadrao: string;
   // Troca de veículo (F3): ajuste pelos valores de cadastro (entra − sai).
-  troca: null | { ativoEntraId: string; entraDescricao: string; entraValor: number; ativoSaiId: string; saiDescricao: string; saiValor: number; ajuste: number };
+  // Troca (F3; depreciação doc 02 §7.7b, 09/12): entraValor = FIPE do mês 100%;
+  // saiValor = FIPE do mês × percentual pelo tempo com o carro. Novações antigas
+  // não têm saiFipe/depreciacao (eram pelo valor de cadastro).
+  troca: null | {
+    ativoEntraId: string; entraDescricao: string; entraValor: number; ativoSaiId: string; saiDescricao: string; saiValor: number; ajuste: number;
+    entraFipe?: { valor: number; referencia: string; modelo: string; codigo: string };
+    saiFipe?: { valor: number; referencia: string; modelo: string; codigo: string };
+    depreciacao?: { entrega: string; simulacao: string; mesesCompletos: number; faixa: string; percentual: number };
+  };
   // Acréscimo ao saldo (09/10): valor somado à dívida, com motivo.
   acrescimo: number;
   acrescimoMotivo: string | null;

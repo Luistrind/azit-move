@@ -5,6 +5,7 @@ import { QUEUE_NAMES } from '../queues/queues.module';
 import { ContratoModule } from '../contrato/contrato.module';
 import { FaturamentoModule } from '../faturamento/faturamento.module';
 import { AssinaturaModule } from '../assinatura/assinatura.module';
+import { FipeModule } from '../fipe/fipe.module';
 import { OperacoesController } from './operacoes.controller';
 import { RenegociacaoService } from './renegociacao.service';
 import { NovacaoService } from './novacao.service';
@@ -24,6 +25,7 @@ import { EfetivarAcordoProcessor } from './efetivar-acordo.processor';
     // Fatura Azit F2: saldo do motor por parcela, baixa por operação e cancelamento dos Pix ativos.
     FaturamentoModule,
     AssinaturaModule,
+    FipeModule,
     BullModule.registerQueue(
       { name: QUEUE_NAMES.EFETIVAR_ACORDO },
       { name: QUEUE_NAMES.NOTIFICAR_CLIENTE },

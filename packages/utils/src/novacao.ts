@@ -7,6 +7,8 @@ import {
   taxaPeriodoEquivalente,
   valorPresenteMensal,
 } from './calculations';
+import { avancarVencimento } from './cronograma';
+import { dataCalendarioUTC, inicioDiaUTC } from './datas';
 
 // Fatores de PRAZO (FATOR_PRAZO_SEMANAL/QUINZENAL) e parcelasPorPrazoMeses
 // vivem em calculations.ts — fonte única (Regra 16), reexportados pelo índice.
@@ -332,10 +334,54 @@ export function decomporSaldoNovacao(input: {
 }
 
 // ============================================================
+// TROCA DE VEÍCULO — depreciação do carro devolvido (doc 02 §7.7b, Luís 09/12)
+//
+// A Azit não recompra o carro do cliente pela FIPE cheia: o devolvido vale um
+// percentual da FIPE do mês pelo TEMPO COM O CARRO (da entrega ao dia da
+// simulação, meses de calendário, limite inclusivo); o que entra vale 100%.
+// Fonte única (Regra 16) — backend e tela chamam daqui.
+// ============================================================
+
+export const FAIXAS_DEPRECIACAO_TROCA = [
+  { ateMeses: 6, percentual: 0.9 },
+  { ateMeses: 12, percentual: 0.8 },
+  { ateMeses: 18, percentual: 0.7 },
+] as const;
+export const PISO_DEPRECIACAO_TROCA = 0.6;
+
+export interface DepreciacaoTroca {
+  percentual: number; // fração (0,9 / 0,8 / 0,7 / 0,6)
+  mesesCompletos: number; // meses de calendário completos com o carro (para exibir)
+  faixa: string; // "até 6 meses" · "mais de 6 até 12 meses" · … · "mais de 18 meses"
+}
+
+// Percentual do FIPE que o carro devolvido vale, pelo tempo com o cliente.
+// "Até 6 meses" é inclusivo: entregue em 09/06, simulado em 09/12 → 90%;
+// em 10/12 → 80%. Mês sem o dia cai no último dia (regra do cronograma).
+export function depreciacaoTroca(entregaISO: string, simulacaoISO: string): DepreciacaoTroca {
+  const somarMeses = (n: number) => dataCalendarioUTC(avancarVencimento(inicioDiaUTC(entregaISO), n, 'mensal'));
+  let mesesCompletos = 0;
+  while (mesesCompletos < 1200 && somarMeses(mesesCompletos + 1) <= simulacaoISO) mesesCompletos += 1;
+  let anterior = 0;
+  for (const f of FAIXAS_DEPRECIACAO_TROCA) {
+    if (simulacaoISO <= somarMeses(f.ateMeses)) {
+      return { percentual: f.percentual, mesesCompletos, faixa: anterior === 0 ? `até ${f.ateMeses} meses` : `mais de ${anterior} até ${f.ateMeses} meses` };
+    }
+    anterior = f.ateMeses;
+  }
+  return { percentual: PISO_DEPRECIACAO_TROCA, mesesCompletos, faixa: `mais de ${anterior} meses` };
+}
+
+// Valor considerado do carro devolvido: FIPE (centavos) × percentual, ao centavo.
+export function valorTrocaDepreciado(fipeCentavos: number, percentual: number): number {
+  return Math.round(fipeCentavos * percentual);
+}
+
+// ============================================================
 // NOVAÇÃO — precificação da proposta (A7 passos 3–4; NV001–019 do V1.0).
 //
 // Contrato 1 (veículo): saldo-base = parte do veículo + ajuste da troca (FIPE
-// entra − sai); desconto SÓ do comitê → saldo novado; taxa inicial de
+// entra − FIPE sai × depreciação, 09/12); desconto SÓ do comitê → saldo novado; taxa inicial de
 // processamento = max(2% × saldo-base; R$ 3.990), UMA vez na operação, alocada
 // aqui; recebimento inicial (opcional — novação não costuma ter): mínimo =
 // max(1% × saldo novado; taxa inicial), taxa apropriada primeiro, sobra
@@ -354,7 +400,7 @@ export function decomporSaldoNovacao(input: {
 export interface ParametrosPrecificacaoNovacao {
   saldoVeiculo: number; // centavos — parteVeiculo.total da decomposição (F1)
   saldoDemais: number; // centavos — demaisProdutos.total da decomposição (F1)
-  ajusteTrocaVeiculo?: number; // centavos (FIPE do que entra − do que sai; F3)
+  ajusteTrocaVeiculo?: number; // centavos (FIPE do mês do que entra − FIPE do mês do que sai × depreciação; 09/12)
   /** Acréscimo ao saldo (09/10, Luís): valor que a operação SOMA à dívida na
    *  novação — ex.: orçamento da avaria do veículo devolvido na troca. Entra no
    *  saldo-base (e portanto na taxa inicial), com motivo obrigatório. */

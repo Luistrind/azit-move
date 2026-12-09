@@ -72,7 +72,7 @@ describe('NOVAÇÃO — decomporConta', () => {
         ),
       },
     });
-    return new NovacaoDecomposicaoService({ db } as never, {} as never, contaFatura as never);
+    return new NovacaoDecomposicaoService({ db } as never, {} as never, contaFatura as never, {} as never);
   };
 
   it('ANTES: 765,73 (veículo 699 + proteção 50, cada um com mora de 7 dias)', async () => {
