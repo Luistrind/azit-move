@@ -5,23 +5,22 @@ import { ErroFatura, faturaApi } from './api';
 import { diaSemana, linkWhatsapp, Marca, QrPix } from './comum';
 
 // Fatura Azit — conta do modelo AZIT (doc 02 §32.2, §32.4-A, §32.6, §32.6-A;
-// protótipo v3 aprovado em 14/11). Ordem: cabeçalho → PAGAR ("Copiar código
-// Pix" como ação principal, QR recolhido) → valores já recebidos → itens.
+// protótipo v3 aprovado em 14/11). Ordem: cabeçalho → PAGAR ("Gerar Pix" como
+// ação principal; depois "Copiar código Pix" e o QR recolhido) → valores já recebidos → itens.
 // Com mais de uma fatura em aberto o link abre na lista "Suas faturas".
 //
 // A página REFAZ a conta com o motor de @azit/utils sobre o que o servidor
 // mandou (itens + pagamentos registrados) — a mesma função que o servidor usa
 // para validar o Pix.
 //
-// PIX PRONTO ANTES DO TOQUE (ajuste Luís 15/11): a página pede o Pix da opção
-// selecionada assim que carrega, e de novo quando o cliente troca a opção ou
-// confirma outro valor — o toque em "Copiar código Pix" só copia. Pedir de novo
-// o mesmo valor no dia devolve o mesmo Pix (reuso no servidor), então reabrir a
-// página não cria cobrança nova. Gerar outro valor NÃO cancela os anteriores
-// (regra Luís 15/11): a página guarda um código por valor e, se o cliente volta
-// a uma opção que já tinha gerado, o código aparece na hora, sem pedir de novo. A cópia acontece DENTRO do toque: depois de
-// esperar a rede o Safari do iPhone recusa, então se o código ainda não chegou
-// a página mostra o código com "Toque para copiar" em vez de copiar atrasado.
+// PIX SÓ QUANDO O CLIENTE PEDE (decisão Luís 10/12, substitui a pré-geração de
+// 15/11): abrir a página não gera Pix. O toque em "Gerar Pix" é o gatilho; o
+// código aparece com "Copiar código Pix" e o QR. A cópia é um SEGUNDO toque (o
+// Safari do iPhone recusa copiar depois de esperar a rede). Pedir de novo o
+// mesmo valor no dia devolve o mesmo Pix (reuso no servidor); o Pix que já
+// existe hoje (gerado antes ou o do lembrete do WhatsApp, §28.6) aparece pronto.
+// Gerar outro valor NÃO cancela os anteriores (regra Luís 15/11): a página
+// guarda um código por valor.
 
 const brl = formatCurrency;
 const dataBr = isoParaBR;
@@ -31,7 +30,7 @@ const dataCurta = (iso: string) => isoParaBR(iso).slice(0, 5);
 function validadePix(validoAte: string | undefined): string {
   const ate = validoAte ? diaBrasil(new Date(validoAte)) : null;
   if (ate && ate > dataHojeBrasil()) return `O código vale até as 23h59 de ${isoParaBR(ate)}.`;
-  return 'O código vale até as 23h59 de hoje; ao reabrir a página, ele é gerado de novo com o saldo do dia.';
+  return 'O código vale até as 23h59 de hoje. Depois disso, gere um novo, já com o saldo do dia.';
 }
 const plural = (n: number, um: string, varios: string) => (n === 1 ? um : varios);
 const pct = (n: number) => String(n).replace('.', ',');
@@ -44,10 +43,6 @@ function vistaInicial(k: ContaProjetada, conta: ContaFaturaPublica): Vista {
   if (k.abertas.length === 1) return { tipo: 'fatura', id: k.abertas[0].id };
   return k.faturas.some((x) => x.id === conta.faturaDoLink) ? { tipo: 'fatura', id: conta.faturaDoLink } : { tipo: 'lista' };
 }
-
-// Espera (ms) entre o cliente trocar de opção e a página pedir o Pix novo: quem
-// passa pelas opções sem parar não gera um Pix por toque.
-const ESPERA_TROCA_MS = 450;
 
 export function ContaAzit({ f, token, avisar }: { f: FaturaPublica; token: string; avisar: (m: string) => void }) {
   const conta = f.conta!;
@@ -65,18 +60,6 @@ export function ContaAzit({ f, token, avisar }: { f: FaturaPublica; token: strin
   const [pixPorValor, setPixPorValor] = useState<Record<number, PixSobDemandaPublico>>(() => Object.fromEntries(conta.pixAtivos.map((p) => [p.valor, p])));
   const [pixFalhou, setPixFalhou] = useState(false);
   const [gerando, setGerando] = useState(false);
-  // O cliente tocou em "Copiar" antes de o código chegar: o botão vira
-  // "Gerando…" e, quando chega, o código aparece com "Toque para copiar".
-  const [pediuCopia, setPediuCopia] = useState(false);
-  const pediuCopiaRef = useRef(false);
-  const marcarPediuCopia = (v: boolean) => {
-    pediuCopiaRef.current = v;
-    setPediuCopia(v);
-  };
-  // Último valor para o qual a página JÁ pediu o Pix sozinha (uma vez por valor:
-  // se o servidor recusar, não fica insistindo) e se já houve a 1ª pré-geração.
-  const autoPara = useRef<number | null>(null);
-  const jaPreGerou = useRef(false);
   const [modal, setModal] = useState(false);
   const [qrAberto, setQrAberto] = useState(false);
   const meta = (id: string): FaturaContaPublica => conta.faturas.find((x) => x.id === id)!;
@@ -104,8 +87,6 @@ export function ContaAzit({ f, token, avisar }: { f: FaturaPublica; token: strin
     setValorEscolhido(null);
     setPixFalhou(false);
     setQrAberto(false);
-    marcarPediuCopia(false);
-    autoPara.current = null;
     setVista(vistaInicial(k, conta));
     avisar(msg);
   }, [k, conta, avisar]);
@@ -124,51 +105,27 @@ export function ContaAzit({ f, token, avisar }: { f: FaturaPublica; token: strin
   // Mudou o valor a pagar: o QR recolhe e o pedido de cópia pendente deixa de valer.
   useEffect(() => {
     setQrAberto(false);
-    marcarPediuCopia(false);
   }, [valor]);
 
-  // `silencioso` = pré-geração: a página pediu sozinha, o cliente não tocou em nada.
-  async function gerarPix(v: number, silencioso = false): Promise<PixSobDemandaPublico | null> {
+  // Gera (ou reaproveita, no servidor) o Pix do valor. Só roda por ação do cliente.
+  async function gerarPix(v: number): Promise<PixSobDemandaPublico | null> {
     setGerando(true);
     setPixFalhou(false);
     try {
       const p = await faturaApi.criarIntencao(token, v);
       setPixPorValor((m) => ({ ...m, [p.valor]: p }));
-      // O cliente tocou em Copiar enquanto o código vinha: NÃO copia agora (fora
-      // do toque o iPhone recusa) — o código aparece com "Toque para copiar".
-      if (pediuCopiaRef.current) avisar(`Pix de ${brl(p.valor)} pronto. Toque no código para copiar.`);
       return p;
     } catch (e) {
       const err = e instanceof ErroFatura ? e : new ErroFatura(0, 'Sem conexão.');
       const explicado = err.codigo === 'valor_invalido' || err.codigo === 'limite_pix_dia' || err.status === 429;
-      // Valor recusado ou teto do dia: a API explica (na pré-geração, só se o
-      // cliente já tocou em Copiar); o resto é falha ao gerar — tela de erro.
-      if (explicado) {
-        if (!silencioso || pediuCopiaRef.current) avisar(err.message);
-      } else setPixFalhou(true);
-      marcarPediuCopia(false);
+      // Valor recusado ou teto do dia: a API explica; o resto é falha ao gerar — tela de erro.
+      if (explicado) avisar(err.message);
+      else setPixFalhou(true);
       return null;
     } finally {
       setGerando(false);
     }
   }
-
-  // PRÉ-GERAÇÃO: assim que a página carrega (e a cada troca de opção ou de
-  // valor), pede o Pix do valor selecionado — sem esperar o toque em Copiar.
-  // Um pedido por vez (o seguinte só sai quando o anterior volta, senão o Pix
-  // de um valor antigo poderia substituir o do valor atual no servidor).
-  useEffect(() => {
-    if (valor === null || pixDoValor || gerando || pixFalhou || autoPara.current === valor) return;
-    const espera = jaPreGerou.current ? ESPERA_TROCA_MS : 0;
-    const t = window.setTimeout(() => {
-      jaPreGerou.current = true;
-      autoPara.current = valor;
-      void gerarPix(valor, true);
-    }, espera);
-    return () => window.clearTimeout(t);
-    // (gerarPix fica fora das dependências de propósito: muda a cada render; o
-    // que dispara a pré-geração é o valor e o estado do Pix.)
-  }, [valor, pixDoValor, gerando, pixFalhou]);
 
   // Copia DENTRO do toque: `writeText` é chamado na hora, sem nada assíncrono antes.
   function copiarAgora(p: PixSobDemandaPublico) {
@@ -179,10 +136,7 @@ export function ContaAzit({ f, token, avisar }: { f: FaturaPublica; token: strin
       copia = Promise.reject(new Error('sem área de transferência'));
     }
     copia.then(
-      () => {
-        marcarPediuCopia(false);
-        avisar('Código Pix copiado. Cole no app do seu banco.');
-      },
+      () => avisar('Código Pix copiado. Cole no app do seu banco.'),
       () => {
         // Navegador sem cópia automática: o código fica à vista, selecionável.
         setQrAberto(true);
@@ -191,26 +145,9 @@ export function ContaAzit({ f, token, avisar }: { f: FaturaPublica; token: strin
     );
   }
 
-  function copiar() {
-    if (valor === null) return;
-    if (pixDoValor) {
-      copiarAgora(pixDoValor);
-      return;
-    }
-    // O código ainda não chegou: marca o pedido e espera (sem copiar depois da espera).
-    marcarPediuCopia(true);
-    if (!gerando) {
-      autoPara.current = valor;
-      void gerarPix(valor);
-    }
-  }
-
-  function abrirQr(aberto: boolean) {
-    setQrAberto(aberto);
-    if (aberto && !pixDoValor && valor !== null && !gerando) {
-      autoPara.current = valor;
-      void gerarPix(valor);
-    }
+  function gerar() {
+    if (valor === null || gerando) return;
+    void gerarPix(valor).then((p) => p && avisar(`Pix de ${brl(p.valor)} pronto. Copie o código ou leia o QR.`));
   }
 
   function escolher(q: number) {
@@ -247,7 +184,6 @@ export function ContaAzit({ f, token, avisar }: { f: FaturaPublica; token: strin
     }
     if (vistaEfetiva.tipo !== 'fatura') setVista({ tipo: 'lista' });
     setModal(false);
-    autoPara.current = v;
     void gerarPix(v).then((p) => p && avisar(`Pix de ${brl(p.valor)} pronto. Copie o código ou leia o QR.`));
   }
 
@@ -338,7 +274,7 @@ export function ContaAzit({ f, token, avisar }: { f: FaturaPublica; token: strin
   }
 
   // Bloco PAGAR: o código Pix é a ação principal; o QR fica recolhido para quem
-  // abre no computador. O código só existe depois que o cliente pede.
+  // abre no computador. O código só existe depois que o cliente toca em "Gerar Pix".
   function BlocoPagar({ legenda, extra, rotulo }: { legenda: string; extra?: React.ReactNode; rotulo?: string }) {
     if (valor === null) return null;
     if (pixFalhou) {
@@ -359,31 +295,24 @@ export function ContaAzit({ f, token, avisar }: { f: FaturaPublica; token: strin
             <div className="leg">{legenda}</div>
           </div>
         </div>
-        {/* O botão só vira "Gerando…" se o cliente tocou antes de o código chegar. */}
-        <button className="btn btn-p" disabled={pediuCopia && !pixDoValor} onClick={copiar}>{pediuCopia && !pixDoValor ? 'Gerando o código Pix…' : 'Copiar código Pix'}</button>
-        {pediuCopia && pixDoValor && (
-          <button className="toque-copiar" onClick={() => copiarAgora(pixDoValor)} aria-label="Toque para copiar o código Pix">
-            <code>{pixDoValor.copiaECola}</code>
-            <b>Toque para copiar</b>
-          </button>
-        )}
-        <details className="qr" open={qrAberto} onToggle={(e) => { const aberto = (e.currentTarget as HTMLDetailsElement).open; if (aberto !== qrAberto) abrirQr(aberto); }}>
-          <summary><span className="rot">Mostrar QR Code<small>para pagar por outro aparelho</small></span></summary>
-          <div className="box">
-            {pixDoValor ? (
-              <>
+        {pixDoValor ? (
+          <>
+            <button className="btn btn-p" onClick={() => copiarAgora(pixDoValor)}>Copiar código Pix</button>
+            <details className="qr" open={qrAberto} onToggle={(e) => setQrAberto((e.currentTarget as HTMLDetailsElement).open)}>
+              <summary><span className="rot">Mostrar QR Code<small>para pagar por outro aparelho</small></span></summary>
+              <div className="box">
                 <QrPix payload={pixDoValor.copiaECola} tamanho={168} />
                 <code id="pixcode">{pixDoValor.copiaECola}</code>
                 {pixDoValor.simulado && <span className="aviso-teste">Ambiente de teste: Pix simulado, não pague.</span>}
-              </>
-            ) : (
-              <span className="gerando">Gerando o código Pix…</span>
-            )}
-          </div>
-        </details>
+              </div>
+            </details>
+          </>
+        ) : (
+          <button className="btn btn-p" disabled={gerando} onClick={gerar}>{gerando ? 'Gerando o Pix…' : `Gerar Pix de ${brl(valor)}`}</button>
+        )}
         <div className="receb">
           <span>Recebedor: <b>{conta.recebedor.nome}</b>{conta.recebedor.cnpj ? ` · CNPJ ${conta.recebedor.cnpj}` : ''}</span>
-          <span>{validadePix(pixDoValor?.validoAte)}</span>
+          <span>{pixDoValor ? validadePix(pixDoValor.validoAte) : 'O Pix é gerado na hora, com o valor exato, e vale até as 23h59 de hoje.'}</span>
         </div>
         {extra}
       </section>
