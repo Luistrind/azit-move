@@ -1,3 +1,4 @@
+import { dataHojeBrasil } from '@azit/utils';
 import { api } from '../lib/api';
 
 // Carteira consolidada por titular/conta (Doc 2: arquitetura centrada no titular).
@@ -39,7 +40,9 @@ export const contaService = {
   // Relatório de contratos de veículo (CSV para o Excel) — tela Clientes da carteira.
   async baixarRelatorioContratos(): Promise<void> {
     const resp = await api.get('/api/v1/contas/carteira/relatorio-contratos', { responseType: 'blob' });
-    const nome = /filename="([^"]+)"/.exec(String(resp.headers['content-disposition'] ?? ''))?.[1] ?? 'contratos-carteira.csv';
+    // O Content-Disposition não chega ao navegador (CORS não o expõe): o nome
+    // se monta aqui, com o dia no fuso do Brasil (Regra 15).
+    const nome = `contratos-carteira-${dataHojeBrasil()}.csv`;
     const url = URL.createObjectURL(resp.data as Blob);
     const a = document.createElement('a');
     a.href = url;
