@@ -4336,33 +4336,36 @@ Nada disso altera a régua, o bloqueio (Regra 6) ou a POP; só o **link** que va
    logo após o pagamento); **não** expõe o link das outras (o PDF delas sai por
    `?fatura=<nº>` no link em uso). Se o token de uma fatura vazar, quem o tem vê as faturas em
    aberto da conta — o administrador regenera o token como já previsto.
-4. **Quando o Pix nasce — pré-geração (ajuste Luís, 15/11; substitui o provisório "só ao pedir o
-   código"):** o tempo entre tocar em "Copiar código Pix" e ter o código precisa ser praticamente
-   zero. A página pede o Pix da opção selecionada **assim que carrega**, e de novo quando o cliente
-   troca a opção ou confirma outro valor (com uma espera curta, para quem só passa pelas opções);
-   o toque em "Copiar" só copia. O reuso por valor/dia evita cobrança repetida a cada abertura, e
-   a página que encontra um Pix ativo de hoje abre na opção dele (não o troca só por abrir).
-   - **Por que pode:** o receio era o Asaas avisar o cliente a cada cobrança criada. A chave do
-     modelo AZIT só é ligada em produção **depois dos lembretes do §28**, e o §28.1 ("sem dobro")
-     já decide que, com o lembrete ligado, o aviso do Asaas é desligado para aquele cliente. Até
-     lá a chave fica desligada.
-   - **Cópia dentro do toque:** com o código pronto, a cópia é feita no próprio toque. Se o cliente
-     tocar antes de o código chegar, o botão mostra "Gerando o código Pix…" e, na chegada, o código
-     aparece com **"Toque para copiar"** — nunca se copia depois de esperar a rede (o Safari do
-     iPhone recusa cópia fora do toque).
+4. **Quando o Pix nasce — no botão "Gerar Pix" (decisão Luís, 2026-12-10; substitui a pré-geração
+   de 15/11):** abrir a página **não** gera Pix. O bloco Pagar mostra o valor da opção escolhida e o
+   botão **"Gerar Pix de R$ X"**; o toque nele é o gatilho que cria a intenção (§32.4-A). O código
+   aparece com **"Copiar código Pix"** e o QR recolhido. Assim só nasce Pix para quem vai
+   pagar: quem só confere o valor, o operador que abre o link ou o cliente que passa pelas opções
+   não criam Pix no gateway, não geram cancelamento na virada do dia e não gastam o limite diário de
+   valores distintos.
+   - **Por que agora pode:** a pré-geração existia para o código estar pronto no toque. Com o QR
+     estático (§32.4-A) o Pix nasce em 0,4–0,8 s (medido no homolog em 15/11), espera aceitável
+     depois de um toque.
+   - **Pix que já existe aparece pronto:** um Pix ativo de hoje para aquele valor (gerado antes ou
+     o do lembrete do WhatsApp, §28.6) aparece direto com "Copiar código Pix", sem o botão
+     Gerar; a página que encontra um Pix ativo abre na opção dele. Trocar de opção mostra o botão
+     de novo; voltar a uma opção já gerada mostra o código dela (várias ativas, uma por valor).
+   - **Pagar outro valor:** o botão do modal já é "Gerar Pix deste valor" — confirmar é o gatilho.
+   - **Cópia em toque próprio:** gerar e copiar são dois toques. A cópia nunca acontece depois de
+     esperar a rede (o Safari do iPhone recusa cópia fora do toque).
+   - **O Pix do lembrete continua (decisão Luís, 10/12):** o lembrete do D-2/D0 (§28.6) segue
+     levando o código na mensagem — é o único Pix que nasce sem o cliente pedir.
    - **Fora do caminho da resposta:** gerar um Pix não cancela nada (regra de 15/11, §32.4-A); o
      cancelamento que existe — o das outras ativas depois de um pagamento — vai para a fila
      (job `cancelar`, com repetição); as chamadas ao Asaas têm tempo limite de 8 s (erro claro →
-     tela "Não conseguimos gerar o Pix agora"); a leitura do código não espera 30 s quando o Asaas
-     limita requisições.
-   - **Medição:** o backend registra a duração de cada chamada ao gateway (`criarPix`: total,
-     cliente, `POST /payments`, `GET pixQrCode`) e da rota `POST …/intencao`, para medir no homolog
-     com o Asaas de teste.
-   - **A observar no homolog:** cada opção **nova** que o cliente escolhe gera um Pix e conta no
-     limite diário de valores distintos por conta (padrão 10, pendência 10 do §32.10); voltar a
-     uma opção já gerada não gera nem conta. Se chegar ao limite, a página avisa só quando o
-     cliente toca em Copiar. Com várias ativas, a conta pode ter no gateway um Pix em aberto por
-     valor escolhido no dia, até o pagamento ou a virada do dia.
+     tela "Não conseguimos gerar o Pix agora", com "Tentar de novo").
+   - **Medição:** o backend registra a duração de cada chamada ao gateway e da rota
+     `POST …/intencao`.
+   - **Limite:** cada valor **novo** gerado no dia conta no limite de valores distintos por conta
+     (padrão 10, pendência 10 do §32.10); voltar a um valor já gerado não conta. No limite, a
+     página avisa ao tocar em Gerar.
+   - ~~Pré-geração (ajuste Luís, 15/11): a página pedia o Pix da opção selecionada assim que
+     carregava e a cada troca de opção; o toque em "Copiar" só copiava.~~ Substituída em 10/12.
 5. **Dinheiro sem fatura em aberto:** Pix de intenção antiga pago depois de a conta estar quitada
    é registrado **inteiro como excedente** na fatura AZIT mais recente (`PagamentoFatura` de valor
    zero), com aviso à carteira. Nada é devolvido nem vira crédito.
