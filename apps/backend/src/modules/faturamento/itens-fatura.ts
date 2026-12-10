@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { chaveProdutoItemFatura, grupoCascataDoItem, type GrupoCascata, type TipoContrato } from '@azit/utils';
+import { chaveProdutoItemFatura, ehSemanaInicial, grupoCascataDoItem, type GrupoCascata, type TipoContrato } from '@azit/utils';
 
 // Itens da fatura como o CLIENTE e o OPERADOR leem (doc 02 §32.3) — UMA montagem
 // para a página pública, o PDF, "o que este valor quitou" e a ficha do titular
@@ -20,6 +20,7 @@ export const INCLUDE_ITEM_FATURA = {
               snapshotJson: true,
               taxaMultaAtraso: true,
               taxaJurosAtraso: true,
+              semanasIniciais: true, // campanha (doc 02 §4-A.3): semana inicial = valor promocional
               ativo: { select: { tipo: true, descricao: true, marca: true, modelo: true, placa: true } },
               novacaoComoTermo: { select: { id: true } },
             },
@@ -90,6 +91,8 @@ export function apresentarItemFatura(it: ItemFaturaCarregado, tipos: Map<string,
     subtitulo = chave.rotulo;
   } else if (chave.chave === 'compra_parcelada') {
     titulo = nomeVeiculo ? `Compra Parcelada — ${nomeVeiculo}` : 'Compra Parcelada';
+    // Campanha com semanas iniciais (doc 02 §4-A.3): a semana inicial é uma linha só, de valor promocional.
+    if (parcelaDe && it.parcela && ehSemanaInicial(it.parcela.numero, contrato?.semanasIniciais)) subtitulo = `${parcelaDe} · valor promocional`;
   } else if (chave.chave === 'reembolso_parcelado' || chave.chave === 'credito_avulso' || chave.chave === 'termo_novacao') {
     titulo = `${chave.rotulo} — ${objeto}`;
   } else if (chave.chave === 'protecao_veicular') {
