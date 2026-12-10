@@ -40,6 +40,10 @@ const ofertaFixaSchema = z.object({
   valorParcela: z.number().int().min(1),
   frequencia: frequenciaSchema,
   prazoMeses: z.number().int().min(1).max(120),
+  // Campanha (doc 02 §4-A.3, 10/12): molde semanas iniciais + vínculo por modelo.
+  molde: z.enum(['parcela_fixa', 'semanas_iniciais']).optional(),
+  semanasIniciais: z.number().int().min(4).max(52).nullable().optional(),
+  modeloContem: z.string().trim().max(60).nullable().optional(),
   vigenciaInicio: z.coerce.date().optional(),
   vigenciaFim: z.coerce.date().optional(),
 });

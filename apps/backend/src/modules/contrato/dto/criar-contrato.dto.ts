@@ -26,6 +26,11 @@ export const criarContratoSchema = z.object({
   entradaParcelada: z.boolean().optional(), // entrada dividida em intermediárias (60/40)
   numeroParcelas: z.coerce.number().int().min(1),
   valorParcelaInicial: z.coerce.number().int().min(0),
+  // Campanha com semanas iniciais (doc 02 §4-A.3, 10/12): parcelas 1..N no
+  // valor fixo; valorParcelaInicial vale da N+1 em diante.
+  ofertaFixaId: z.string().min(1).optional(),
+  semanasIniciais: z.coerce.number().int().min(1).optional(),
+  valorSemanaInicial: z.coerce.number().int().min(0).optional(),
   periodicidade: z.enum(['semanal', 'quinzenal', 'mensal']).default('semanal'),
   // Opcional: default 'assinatura' aplicado no service (mantém os chamadores existentes intactos).
   modalidade: z.enum(['assinatura', 'compra_parcelada', 'compra_vista']).optional(),

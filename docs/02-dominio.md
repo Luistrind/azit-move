@@ -203,6 +203,44 @@ Uma opção concreta apresentada na simulação. **Três origens**:
 2. **Oferta fixa** (entidade `OfertaFixa`) — condição comercial **desenhada** pela Azit (entrada e parcela em valores redondos, ex.: "R$ 599/semana"), com **ativos vinculados** a ela no cadastro; aparece em destaque quando o ativo selecionado está vinculado;
 3. **Personalizada** — entrada/prazo/frequência informados pelo operador ("Simular outras opções").
 
+> **Campanha com semanas iniciais (decisão 2026-12-10, Luís — campanha do Mobi).** A oferta
+> fixa ganha um segundo **molde** e passa a se chamar **Campanha** na tela (mesma entidade
+> `OfertaFixa`; nada de estrutura paralela). Moldes:
+> - **Parcela fixa** (o de sempre): entrada e parcela desenhadas para o contrato inteiro.
+> - **Semanas iniciais**: entrada fixa (ex.: R$ 1.990) + **N semanas de valor fixo** (ex.: 8 ×
+>   R$ 489,90); da semana N+1 em diante vale a **parcela normal do simulador**.
+>
+> Regras do molde *semanas iniciais*:
+> 1. **Só semanal.** A campanha só aparece em simulação semanal; N é múltiplo de 4.
+> 2. **Quais carros:** todo ativo do estoque cujo modelo contenha o texto da campanha (ex.:
+>    "Mobi"), sem vínculo carro a carro — o vínculo pelo cadastro continua valendo para os dois
+>    moldes. Não vale para veículo de referência (lista de espera).
+> 3. **Prazo escolhido inclui as N semanas** ("48 meses" = 8 semanas + o restante). A parcela
+>    normal é a do motor vigente calculada sobre **valor de venda − entrada da campanha**, no
+>    prazo de **(prazo − N÷4) meses** (as N semanas valem N÷4 meses pelo divisor comercial 4 —
+>    §4-A.3, decisão 11/07). Ex.: 48 meses, 8 semanas → parcela normal em 46 meses.
+> 4. **Nº de parcelas:** o do prazo escolhido (48 meses semanal = 209); as N primeiras são as
+>    de valor fixo e as demais (209 − 8 = 201) as normais. O contrato termina no mesmo dia de um
+>    contrato normal do mesmo prazo.
+> 5. **Valor global** = entrada + N × valor fixo + parcelas normais. As semanas fixas **não
+>    abatem o valor do carro no cálculo da parcela** (só a entrada abate), mas **compõem o valor
+>    global** e o saldo do contrato.
+> 6. **Na fatura**, cada semana fixa é **um valor único promocional** (uma linha, sem separar
+>    carro e proteção). A partir da N+1, a parcela volta ao normal, com proteção como item próprio
+>    (§4-A.4). A proteção do contrato é a mesma da simulação normal.
+> 7. **Quitação antecipada:** semanas fixas ainda não vencidas entram **pelo valor cheio**, sem
+>    desconto; as parcelas normais seguem a regra de sempre (§7.4).
+> 8. **Régua, bloqueio, rescisão e protesto** valem desde a 1ª semana (são parcelas do
+>    contrato); na rescisão, semanas pagas contam como parcelas pagas (§29).
+> 9. **Entrada abaixo da mínima não pede alçada:** a campanha é a condição aprovada.
+> 10. **Sem data para acabar:** fica no ar até ser desativada na tela (as datas de vigência
+>     continuam opcionais).
+> 11. **Rastreio:** oferta, proposta e contrato guardam a campanha de origem.
+>
+> *Provisórios (a validar):* plano de proteção maior que o Essencial soma o adicional só nas
+> parcelas normais (as N semanas ficam no valor anunciado); redação da cláusula 3.2 (b) do
+> contrato com os dois valores de parcela — **jurídico valida**.
+
 **Campos:**
 - `id`, `simulacao_id`
 - `tipo` — oferta_fixa | padrao | personalizada

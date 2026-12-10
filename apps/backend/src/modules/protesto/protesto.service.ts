@@ -5,6 +5,7 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { SituacaoProtesto } from '@azit/types';
 import {
+  ehSemanaInicial,
   avaliarProtesto, dataCalendarioUTC, dataHojeBrasil, diasCalendarioEntre, encargoHojeDaFatura, formatCNPJ, formatCPF, formatCurrency, isoParaBR,
   itensDoProtesto, semanasDeAtraso, somarDiasISO, DIAS_PROTESTO_DISPONIVEL, type AvaliacaoProtesto,
 } from '@azit/utils';
@@ -421,10 +422,10 @@ export class ProtestoService implements OnModuleInit {
     const c = await this.prisma.db.contratoCredito.findFirst({
       where: { id: contratoId },
       select: {
-        id: true, numero: true, status: true, dataAssinatura: true, valorTotal: true, valorParcelaInicial: true, taxaMultaAtraso: true, taxaJurosAtraso: true,
+        id: true, numero: true, status: true, dataAssinatura: true, valorTotal: true, valorParcelaInicial: true, semanasIniciais: true, taxaMultaAtraso: true, taxaJurosAtraso: true,
         conta: { select: { titular: { select: { nome: true, cpfCnpj: true } } } },
         ativo: { select: { descricao: true, placa: true } },
-        parcelas: { where: { deletedAt: null }, orderBy: { dataVencimento: 'asc' }, select: { dataVencimento: true, status: true, acordoId: true, valorNominal: true } },
+        parcelas: { where: { deletedAt: null }, orderBy: { dataVencimento: 'asc' }, select: { numero: true, dataVencimento: true, status: true, acordoId: true, valorNominal: true } },
       },
     });
     if (!c) throw new NotFoundException({ erro: 'nao_encontrado', mensagem: 'Contrato não encontrado' });
@@ -507,7 +508,8 @@ export class ProtestoService implements OnModuleInit {
 
     try {
       const recebedor = this.config.get<{ nome: string; cnpj: string }>('faturaRecebedor') ?? { nome: 'Azit Comércio de Veículos Ltda', cnpj: '57.265.780/0001-19' };
-      const primeira = c.parcelas[0];
+      // Campanha (doc 02 §4-A.3): parcela de referência = a normal, não a promocional.
+      const primeira = c.parcelas.find((p) => !ehSemanaInicial(p.numero, c.semanasIniciais)) ?? c.parcelas[0];
       const dados: DadosDemonstrativo = {
         credor: { nome: recebedor.nome, cnpj: recebedor.cnpj },
         devedor: { nome: c.conta.titular.nome, documento: documentoDoDevedor(c.conta.titular.cpfCnpj) },

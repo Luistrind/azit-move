@@ -57,7 +57,7 @@ function porPeriodo(frequencia: string): string {
 // Homologação 04/08: nada de "Condição N" — é Oferta padrão / personalizada.
 function rotuloOferta(o: OfertaSimulada, indicePadrao: number): string {
   if (o.tipo === 'personalizada') return 'Oferta personalizada';
-  if (o.tipo === 'oferta_fixa') return 'Oferta especial';
+  if (o.tipo === 'oferta_fixa') return o.campanha ? o.campanha.nome : 'Oferta especial';
   return `Oferta padrão ${indicePadrao}`;
 }
 
@@ -253,6 +253,21 @@ export function AtendimentoPage() {
         frequencia,
       });
       setSimulacao(s);
+    } catch (e) {
+      setErro(mensagemErro(e));
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  // Campanha de semanas iniciais em outro prazo (doc 02 §4-A.3): entrada e
+  // frequência são da campanha; só o prazo muda.
+  async function simularCampanha(o: OfertaSimulada, prazo: number) {
+    if (!simulacao || !o.campanha) return;
+    setErro(null);
+    setOcupado(true);
+    try {
+      setSimulacao(await originacaoService.simularOpcao(simulacao.id, { valorEntrada: o.valorEntrada, prazoMeses: prazo, frequencia: 'semanal', ofertaFixaId: o.campanha.id }));
     } catch (e) {
       setErro(mensagemErro(e));
     } finally {
@@ -859,6 +874,21 @@ export function AtendimentoPage() {
               return (
                 <div key={o.id} className="flex flex-col gap-[4px]" style={oculta ? { opacity: 0.55 } : undefined}>
                   <CartaoOferta oferta={o} titulo={rotuloOferta(o, padrao)} onSelecionar={() => selecionar(o)} />
+                  {/* Campanha de semanas iniciais: o operador pode ver outros prazos
+                      (a 1ª carga traz o prazo sugerido da campanha). */}
+                  {o.semanasIniciais && o.campanha && (() => {
+                    const feitos = simulacao.ofertas.filter((x) => x.campanha?.id === o.campanha?.id).map((x) => x.prazoMeses);
+                    const outros = PRAZOS_PADRAO_COMPRA_MESES.filter((m) => !feitos.includes(m));
+                    if (!outros.length || o !== simulacao.ofertas.find((x) => x.campanha?.id === o.campanha?.id)) return null;
+                    return (
+                      <div className="flex flex-wrap items-center gap-[6px] self-end text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                        Ver a campanha em
+                        {outros.map((m) => (
+                          <Botao key={m} variante="secundaria" tamanho="sm" disabled={ocupado} onClick={() => simularCampanha(o, m)}>{m} meses</Botao>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   {/* Apresentação limpa (Luís, 07/09): o operador escolhe o que o
                       cliente vê — oferta oculta não aparece no modo apresentação. */}
                   <Botao
@@ -1232,9 +1262,14 @@ export function AtendimentoPage() {
                       {titulo}{o.selecionada ? ' · escolhida' : ''}
                     </div>
                     <div className="font-display text-[32px] font-extrabold leading-tight">
-                      {reais(o.valorParcela)}
+                      {reais(o.semanasIniciais && o.valorSemanaInicial != null ? o.valorSemanaInicial : o.valorParcela)}
                       <span className="ml-[6px] text-[15px] font-semibold">{porPeriodo(o.frequencia)}</span>
                     </div>
+                    {o.semanasIniciais && (
+                      <div className="text-[14px]">
+                        nas {o.semanasIniciais} primeiras semanas · depois <b>{reais(o.valorParcela)}</b> {porPeriodo(o.frequencia)}
+                      </div>
+                    )}
                     <div className="mt-[4px] text-[14px]">
                       Entrada de {reais(o.valorEntrada)}
                       {o.prazoMeses ? ` · contrato de ${o.prazoMeses} meses` : ''}
@@ -1300,11 +1335,19 @@ function CartaoOferta({
         </span>
       </div>
       <div className="mt-[2px] flex items-end justify-between gap-[10px]">
-        <div className="font-display text-[30px] font-extrabold leading-none" style={{ color: 'var(--text-primary)' }}>
-          {reais(oferta.valorParcela)}
-          <span className="ml-[6px] text-[14px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-            {porPeriodo(oferta.frequencia)}
-          </span>
+        <div className="min-w-0">
+          <div className="font-display text-[30px] font-extrabold leading-none" style={{ color: 'var(--text-primary)' }}>
+            {reais(oferta.semanasIniciais && oferta.valorSemanaInicial != null ? oferta.valorSemanaInicial : oferta.valorParcela)}
+            <span className="ml-[6px] text-[14px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+              {porPeriodo(oferta.frequencia)}
+            </span>
+          </div>
+          {/* Campanha (doc 02 §4-A.3): N semanas no valor fixo, depois a parcela normal. */}
+          {oferta.semanasIniciais && (
+            <div className="mt-[6px] text-[13.5px]" style={{ color: 'var(--text-muted)' }}>
+              nas {oferta.semanasIniciais} primeiras semanas · depois <b style={{ color: 'var(--text-primary)' }}>{reais(oferta.valorParcela)}</b> {porPeriodo(oferta.frequencia)}
+            </div>
+          )}
         </div>
         <div className="text-right text-[13.5px]" style={{ color: 'var(--text-muted)' }}>
           <div>Entrada de <b style={{ color: 'var(--text-primary)' }}>{reais(oferta.valorEntrada)}</b>{oferta.entradaParcelada ? ' (parcelada)' : ''}</div>

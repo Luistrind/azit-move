@@ -124,15 +124,22 @@ export function FormularioAtivo({ ativo, onFechar, onSalvo }: { ativo?: Ativo | 
         <Campo rotulo="Valor de aquisição (R$)"><input value={form.valorAquisicao} onChange={set('valorAquisicao')} inputMode="decimal" className={inputCls} style={inStyle} /></Campo>
         <Campo rotulo="Valor de venda (R$)"><input value={form.valorVenda} onChange={set('valorVenda')} inputMode="decimal" className={inputCls} style={inStyle} /></Campo>
         <div className="sm:col-span-2">
-          <Campo rotulo="Oferta fixa (opcional)">
+          <Campo rotulo="Campanha (opcional)">
             <select value={form.ofertaFixaId} onChange={set('ofertaFixaId')} className={inputCls} style={inStyle}>
-              <option value="">Sem oferta vinculada</option>
+              <option value="">Sem campanha vinculada</option>
               {ofertas.data?.filter((o) => o.ativa).map((o) => (
-                <option key={o.id} value={o.id}>{o.nome} · {formatCurrency(o.valorParcela)}/{o.frequencia}</option>
+                <option key={o.id} value={o.id}>
+                  {o.nome} · {o.molde === 'semanas_iniciais' ? `${o.semanasIniciais} semanas de ${formatCurrency(o.valorParcela)}` : `${formatCurrency(o.valorParcela)}/${o.frequencia}`}
+                </option>
               ))}
             </select>
           </Campo>
-          <Link to="/configuracoes/simulador" className="text-[10.5px] font-semibold" style={{ color: 'var(--accent)' }}>Cadastrar ou gerenciar ofertas fixas →</Link>
+          <Link to="/configuracoes/simulador" className="text-[10.5px] font-semibold" style={{ color: 'var(--accent)' }}>Cadastrar ou gerenciar campanhas →</Link>
+          {ofertas.data?.some((o) => o.ativa && o.modeloContem) && (
+            <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+              Campanhas por modelo ({ofertas.data.filter((o) => o.ativa && o.modeloContem).map((o) => `"${o.modeloContem}"`).join(', ')}) valem sozinhas para o carro do modelo — não precisa vincular aqui.
+            </div>
+          )}
         </div>
       </div>
       {ativo ? (

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { formatCurrency } from '@azit/utils';
+import { formatCurrency, rotuloPlanoParcelas } from '@azit/utils';
 import { originacaoService, type SimulacaoResumo } from '../services/originacao.service';
 import { StatusBadge } from '../components/StatusBadge';
 import { Tabela, type Coluna } from '../components/Tabela';
@@ -41,7 +41,7 @@ export function SimulacoesPage() {
       titulo: 'Oferta escolhida',
       alinhar: 'center',
       classe: 'tabular-nums',
-      render: (s) => (s.ofertaEscolhida ? `${s.ofertaEscolhida.numeroParcelas}× ${formatCurrency(s.ofertaEscolhida.valorParcela)} (${s.ofertaEscolhida.frequencia})` : '—'),
+      render: (s) => (s.ofertaEscolhida ? `${rotuloPlanoParcelas(s.ofertaEscolhida)} (${s.ofertaEscolhida.frequencia})` : '—'),
     },
     {
       chave: 'situacao',

@@ -48,6 +48,8 @@ export interface ContratoApi {
   saldoDevedor: number;
   numeroParcelas: number;
   valorParcelaInicial: number;
+  semanasIniciais: number | null; // campanha (doc 02 §4-A.3)
+  valorSemanaInicial: number | null;
   periodicidade: string;
   indiceReajuste: string | null;
   taxaMultaAtraso: number | null;
@@ -77,6 +79,9 @@ export function contratoParaApi(c: ContratoCredito): ContratoApi {
     saldoDevedor: dec(c.saldoDevedor)!,
     numeroParcelas: c.numeroParcelas,
     valorParcelaInicial: dec(c.valorParcelaInicial)!,
+    // Campanha (doc 02 §4-A.3): N primeiras parcelas no valor fixo.
+    semanasIniciais: c.semanasIniciais ?? null,
+    valorSemanaInicial: dec(c.valorSemanaInicial),
     periodicidade: Periodicidade[c.periodicidade],
     indiceReajuste: c.indiceReajuste,
     taxaMultaAtraso: taxa(c.taxaMultaAtraso),

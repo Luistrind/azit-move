@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatCurrency } from '@azit/utils';
-import { simuladorService, ParametrosSimulador, type OfertaFixaApi } from '../services/simulador.service';
+import { simuladorService, ParametrosSimulador, type MoldeCampanha, type OfertaFixaApi } from '../services/simulador.service';
 import { reaisParaCentavos } from '../lib/valor';
 import { usePodeRole, mensagemErro } from '../lib/permissoes';
 import { toast } from '../components/Toast';
@@ -32,7 +32,10 @@ export function SimuladorConfigPage() {
   const params = useQuery({ queryKey: ['simulador-parametros'], queryFn: () => simuladorService.parametros() });
   const ofertas = useQuery({ queryKey: ['ofertas-fixas'], queryFn: () => simuladorService.ofertasFixas() });
 
-  const [of, setOf] = useState({ nome: '', entrada: '', parcela: '', prazo: '48', freq: 'semanal' as 'mensal' | 'quinzenal' | 'semanal', fim: '' });
+  // Campanha (doc 02 §4-A.3, 10/12): molde parcela fixa ou semanas iniciais.
+  const OF_VAZIA = { molde: 'parcela_fixa' as MoldeCampanha, nome: '', entrada: '', parcela: '', prazo: '48', freq: 'semanal' as 'mensal' | 'quinzenal' | 'semanal', semanas: '8', modelo: '', fim: '' };
+  const [of, setOf] = useState(OF_VAZIA);
+  const semanasIniciais = of.molde === 'semanas_iniciais';
 
   function abrirEdicao(p: ParametrosSimulador) {
     setForm({
@@ -83,15 +86,21 @@ export function SimuladorConfigPage() {
     try {
       await simuladorService.criarOfertaFixa({
         nome: of.nome.trim(),
+        molde: of.molde,
         valorEntrada: reaisParaCentavos(of.entrada),
         valorParcela: reaisParaCentavos(of.parcela),
-        frequencia: of.freq,
+        // Semanas iniciais: só semanal (§4-A.3 regra 1).
+        frequencia: semanasIniciais ? 'semanal' : of.freq,
         prazoMeses: Number(of.prazo),
+        semanasIniciais: semanasIniciais ? Number(of.semanas) : null,
+        modeloContem: of.modelo.trim() || null,
         vigenciaFim: of.fim ? new Date(of.fim + 'T23:59:59').toISOString() : undefined,
       });
-      setOf({ nome: '', entrada: '', parcela: '', prazo: '48', freq: 'semanal', fim: '' });
+      setOf(OF_VAZIA);
       await queryClient.invalidateQueries({ queryKey: ['ofertas-fixas'] });
-      toast.sucesso('Oferta fixa criada — vincule ativos a ela no cadastro de ativos.');
+      toast.sucesso(of.modelo.trim()
+        ? `Campanha criada — já vale para todo carro do estoque com "${of.modelo.trim()}" no modelo.`
+        : 'Campanha criada — vincule carros a ela no cadastro de ativos.');
     } catch (e) { toast.erro(mensagemErro(e)); } finally { setSalvando(false); }
   }
 
@@ -120,9 +129,21 @@ export function SimuladorConfigPage() {
   ];
 
   const colunasOferta: Coluna<OfertaFixaApi>[] = [
-    { chave: 'nome', titulo: 'Oferta', celular: 'titulo', render: (o) => o.nome },
-    { chave: 'condicao', titulo: 'Condição', celular: 'subtitulo', render: (o) => `${formatCurrency(o.valorParcela)} ${POR[o.frequencia]} · ${o.prazoMeses} meses · entrada ${formatCurrency(o.valorEntrada)}` },
-    { chave: 'ativos', titulo: 'Ativos', alinhar: 'center', classe: 'tabular-nums', celular: 'campo', render: (o) => o.ativosVinculados },
+    { chave: 'nome', titulo: 'Campanha', celular: 'titulo', render: (o) => o.nome },
+    {
+      chave: 'condicao',
+      titulo: 'Condição',
+      celular: 'subtitulo',
+      render: (o) => o.molde === 'semanas_iniciais'
+        ? `Entrada ${formatCurrency(o.valorEntrada)} · ${o.semanasIniciais} semanas de ${formatCurrency(o.valorParcela)} · depois a parcela normal (sugestão ${o.prazoMeses} meses)`
+        : `${formatCurrency(o.valorParcela)} ${POR[o.frequencia]} · ${o.prazoMeses} meses · entrada ${formatCurrency(o.valorEntrada)}`,
+    },
+    {
+      chave: 'ativos',
+      titulo: 'Vale para',
+      celular: 'campo',
+      render: (o) => [o.modeloContem ? `todo "${o.modeloContem}" do estoque` : null, o.ativosVinculados ? `${o.ativosVinculados} vinculado${o.ativosVinculados === 1 ? '' : 's'}` : null].filter(Boolean).join(' + ') || 'nenhum carro',
+    },
     { chave: 'vigencia', titulo: 'Vigência', celular: 'campo', render: (o) => (o.vigenciaFim ? `até ${dataMistaBR(o.vigenciaFim)}` : 'sem prazo') },
     {
       chave: 'situacao',
@@ -178,29 +199,57 @@ export function SimuladorConfigPage() {
         )}
       </Bloco>
 
-      {/* Ofertas fixas */}
+      {/* Campanhas (antiga "Ofertas fixas") — doc 02 §4-A.3 */}
       <Bloco
-        titulo="Ofertas fixas"
-        tag={ofertas.data ? `${ofertas.data.length} ${ofertas.data.length === 1 ? 'oferta' : 'ofertas'}` : undefined}
-        leitura={<>Condição comercial desenhada (números redondos, ex.: "R$ 599 por semana"). Vincule ativos a ela no cadastro de ativos — aparece em destaque na simulação.</>}
+        titulo="Campanhas"
+        tag={ofertas.data ? `${ofertas.data.length} ${ofertas.data.length === 1 ? 'campanha' : 'campanhas'}` : undefined}
+        leitura={<>Condição comercial em destaque na simulação. <b>Parcela fixa</b>: um valor redondo no contrato todo. <b>Semanas iniciais</b>: entrada fixa e algumas semanas de valor fixo; depois vale a parcela normal do simulador, calculada sobre o valor de venda menos a entrada, no prazo que sobra. Vale para os carros vinculados no cadastro e, se você informar um modelo, para todo carro do estoque daquele modelo.</>}
       >
         {podeEditar && (
           <div className="grid grid-cols-1 items-end gap-[10px] sm:grid-cols-2 lg:grid-cols-4">
-            <label className={lblCls} style={lblStyle}>Nome
-              <input value={of.nome} onChange={(e) => setOf({ ...of, nome: e.target.value })} placeholder="Promoção da semana" className={inputCls} style={inputStyle} /></label>
-            <label className={lblCls} style={lblStyle}>Entrada (R$)
-              <input value={of.entrada} onChange={(e) => setOf({ ...of, entrada: e.target.value })} className={inputCls} style={inputStyle} /></label>
-            <label className={lblCls} style={lblStyle}>Parcela (R$)
-              <input value={of.parcela} onChange={(e) => setOf({ ...of, parcela: e.target.value })} placeholder="599,00" className={inputCls} style={inputStyle} /></label>
-            <label className={lblCls} style={lblStyle}>Prazo (meses)
-              <input value={of.prazo} onChange={(e) => setOf({ ...of, prazo: e.target.value.replace(/\D/g, '') })} className={inputCls} style={inputStyle} /></label>
-            <label className={lblCls} style={lblStyle}>Frequência
-              <select value={of.freq} onChange={(e) => setOf({ ...of, freq: e.target.value as typeof of.freq })} className={inputCls} style={inputStyle}>
-                <option value="semanal">Semanal</option><option value="quinzenal">Quinzenal</option><option value="mensal">Mensal</option>
+            <label className={lblCls} style={lblStyle}>Molde
+              <select value={of.molde} onChange={(e) => setOf({ ...of, molde: e.target.value as MoldeCampanha })} className={inputCls} style={inputStyle}>
+                <option value="parcela_fixa">Parcela fixa no contrato todo</option>
+                <option value="semanas_iniciais">Semanas iniciais + parcela normal</option>
               </select></label>
+            <label className={lblCls} style={lblStyle}>Nome
+              <input value={of.nome} onChange={(e) => setOf({ ...of, nome: e.target.value })} placeholder={semanasIniciais ? 'Campanha Mobi' : 'Promoção da semana'} className={inputCls} style={inputStyle} /></label>
+            <label className={lblCls} style={lblStyle}>Entrada (R$)
+              <input value={of.entrada} onChange={(e) => setOf({ ...of, entrada: e.target.value })} placeholder={semanasIniciais ? '1.990,00' : ''} className={inputCls} style={inputStyle} /></label>
+            {semanasIniciais && (
+              <label className={lblCls} style={lblStyle}>Nº de semanas iniciais
+                <input value={of.semanas} onChange={(e) => setOf({ ...of, semanas: e.target.value.replace(/\D/g, '') })} className={inputCls} style={inputStyle} /></label>
+            )}
+            <label className={lblCls} style={lblStyle}>{semanasIniciais ? 'Valor de cada semana inicial (R$)' : 'Parcela (R$)'}
+              <input value={of.parcela} onChange={(e) => setOf({ ...of, parcela: e.target.value })} placeholder={semanasIniciais ? '489,90' : '599,00'} className={inputCls} style={inputStyle} /></label>
+            <label className={lblCls} style={lblStyle}>{semanasIniciais ? 'Prazo sugerido (meses)' : 'Prazo (meses)'}
+              <input value={of.prazo} onChange={(e) => setOf({ ...of, prazo: e.target.value.replace(/\D/g, '') })} className={inputCls} style={inputStyle} /></label>
+            {semanasIniciais ? (
+              <div className={lblCls} style={lblStyle}>Frequência
+                <div className="flex h-[34px] items-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>Só semanal</div></div>
+            ) : (
+              <label className={lblCls} style={lblStyle}>Frequência
+                <select value={of.freq} onChange={(e) => setOf({ ...of, freq: e.target.value as typeof of.freq })} className={inputCls} style={inputStyle}>
+                  <option value="semanal">Semanal</option><option value="quinzenal">Quinzenal</option><option value="mensal">Mensal</option>
+                </select></label>
+            )}
+            <label className={lblCls} style={lblStyle}>Vale para o modelo (opcional)
+              <input value={of.modelo} onChange={(e) => setOf({ ...of, modelo: e.target.value })} placeholder="ex.: Mobi" className={inputCls} style={inputStyle} /></label>
             <label className={lblCls} style={lblStyle}>Válida até (opcional)
               <input type="date" value={of.fim} onChange={(e) => setOf({ ...of, fim: e.target.value })} className={inputCls} style={inputStyle} /></label>
-            <Botao variante="primaria" onClick={criarOferta} carregando={salvando} disabled={!of.nome.trim() || reaisParaCentavos(of.parcela) <= 0}>+ Criar oferta</Botao>
+            <Botao
+              variante="primaria"
+              onClick={criarOferta}
+              carregando={salvando}
+              disabled={!of.nome.trim() || reaisParaCentavos(of.parcela) <= 0 || (semanasIniciais && (!Number(of.semanas) || Number(of.semanas) % 4 !== 0))}
+            >
+              + Criar campanha
+            </Botao>
+            {semanasIniciais && Number(of.semanas) % 4 !== 0 && (
+              <div className="text-[11.5px] sm:col-span-2 lg:col-span-4" style={{ color: 'var(--text-muted)' }}>
+                As semanas iniciais andam de 4 em 4 (4, 8, 12…): cada 4 semanas contam como 1 mês no cálculo da parcela normal.
+              </div>
+            )}
           </div>
         )}
 
@@ -209,7 +258,7 @@ export function SimuladorConfigPage() {
           linhas={ofertas.data ?? []}
           chave={(o) => o.id}
           carregando={ofertas.isLoading}
-          vazio="Nenhuma oferta fixa cadastrada."
+          vazio="Nenhuma campanha cadastrada."
           larguraMinima={720}
           acoes={podeEditar ? (o) => (
             <Botao tamanho="sm" variante={o.vigente ? 'perigo' : 'secundaria'} onClick={() => alternarOferta(o.id, !o.ativa)}>

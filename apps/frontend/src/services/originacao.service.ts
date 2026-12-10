@@ -8,6 +8,9 @@ export interface AtivoDisponivel {
   placa: string | null;
   valorVenda: number | null;
   pacoteOfertaId: string | null;
+  ofertaFixaId?: string | null; // campanha vinculada no cadastro (doc 02 §4-A.3)
+  marca?: string | null;
+  modelo?: string | null;
   status?: string;
   // Em preparação (doc 02 §25.8): o que falta — o carro já simula, com o alerta.
   preparacao?: AlertaPreparacao | null;
@@ -27,6 +30,11 @@ export interface OfertaSimulada {
   selecionada: boolean;
   foraParametro?: boolean;
   foraParametroMotivo?: string | null;
+  // Campanha (doc 02 §4-A.3): nome e, no molde semanas iniciais, as N
+  // primeiras semanas no valor fixo — valorParcela é a parcela que vem DEPOIS.
+  campanha?: { id: string; nome: string; molde: 'parcela_fixa' | 'semanas_iniciais' } | null;
+  semanasIniciais?: number | null;
+  valorSemanaInicial?: number | null;
 }
 
 // Veículo de REFERÊNCIA (doc 02 §31.1): descrição com preço FIPE, sem ativo.
@@ -110,6 +118,9 @@ export interface PropostaResumo {
   valorParcela: number;
   numeroParcelas: number;
   prazoSemanas: number;
+  // Campanha com semanas iniciais (doc 02 §4-A.3).
+  semanasIniciais?: number | null;
+  valorSemanaInicial?: number | null;
   contratoGeradoId: string | null;
   createdAt: string;
 }
@@ -128,6 +139,10 @@ export interface PropostaDetalhe {
   // Carro ainda em preparação (doc 02 §25.8): alerta e trava da formalização (motivo).
   preparacaoVeiculo?: AlertaPreparacao | null;
   titular: { id: string; nome: string; cpfCnpj: string; whatsapp: string };
+  // Campanha de origem (doc 02 §4-A.3) e semanas iniciais no valor fixo.
+  campanha?: { id: string; nome: string } | null;
+  semanasIniciais?: number | null;
+  valorSemanaInicial?: number | null;
   valorEntrada: number;
   valorParcela: number;
   numeroParcelas: number;
@@ -190,6 +205,8 @@ export interface SimulacaoResumo {
     numeroParcelas: number;
     frequencia: string;
     prazoMeses: number | null;
+    semanasIniciais?: number | null;
+    valorSemanaInicial?: number | null;
   } | null;
   propostaId: string | null;
   propostaStatus: string | null;
@@ -281,6 +298,7 @@ export const originacaoService = {
       prazoMeses: number;
       frequencia: 'mensal' | 'quinzenal' | 'semanal';
       entradaParcelada?: boolean;
+      ofertaFixaId?: string; // campanha de semanas iniciais em outro prazo
     },
   ): Promise<SimulacaoResultado> {
     const { data } = await api.post(`/api/v1/simulacoes/${simulacaoId}/opcoes`, body);

@@ -4,7 +4,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Prisma, Periodicidade as PeriodicidadePrisma } from '@prisma/client';
-import { rotuloAtivo, rotuloReferencia, precificarSimulacao, FrequenciaSimulacao, DIA_MS } from '@azit/utils';
+import { rotuloAtivo, rotuloReferencia, precificarSimulacao, planoSemanasIniciais, FrequenciaSimulacao, DIA_MS } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { ativoOferecivel } from '../ativo/preparacao.regras';
 import { ParametrosService, ParametrosVigentes } from '../simulador/parametros.service';
@@ -111,6 +111,65 @@ export class SimulacaoService {
     return { ...r, parcelaFinal: Math.round(r.parcelaMensalTotalExata / fatorPrec + protecaoExata) };
   }
 
+  // Campanha com semanas iniciais (doc 02 §4-A.3, 10/12): parcela NORMAL do
+  // motor vigente sobre (valor de venda − entrada da campanha) no prazo
+  // restante (prazo − N÷4 meses); nº de parcelas = o do prazo cheio. Sem
+  // "fora do parâmetro": a campanha é a condição aprovada. null = não cabe.
+  private async precificarCampanha(
+    cat: ParametrosCatalogoCompraParcelada | null,
+    params: ParametrosVigentes | null,
+    valorAvista: number,
+    fixa: { valorEntrada: Prisma.Decimal; semanasIniciais: number | null },
+    prazoMeses: number,
+  ): Promise<{ parcelaNormal: number; numeroParcelas: number } | null> {
+    const entrada = cent(fixa.valorEntrada);
+    if (entrada >= valorAvista || !fixa.semanasIniciais) return null;
+    const p = cat ? null : (params ?? (await this.parametros.vigente()));
+    let plano;
+    try {
+      plano = planoSemanasIniciais({ prazoMeses, semanasIniciais: fixa.semanasIniciais, fatorPrazoSemanal: p ? p.fatorSemanal : undefined });
+    } catch {
+      return null;
+    }
+    const r = cat
+      ? this.precificarCatalogo(cat, valorAvista, entrada, plano.mesesRestantes, 'semanal')
+      : precificarSimulacao({
+          valorAvista,
+          valorEntrada: entrada,
+          prazoMeses: plano.mesesRestantes,
+          frequencia: 'semanal',
+          comissaoInicial: p!.comissaoInicial,
+          comissaoRecorrente: p!.comissaoRecorrente,
+          taxaMensal: p!.taxaMensal,
+          fatorPrecificacaoSemanal: p!.fatorPrecificacaoSemanal,
+          fatorPrecificacaoQuinzenal: p!.fatorPrecificacaoQuinzenal,
+          fatorSemanal: p!.fatorSemanal,
+          fatorQuinzenal: p!.fatorQuinzenal,
+        });
+    return { parcelaNormal: r.parcelaFinal, numeroParcelas: plano.numeroParcelasTotal };
+  }
+
+  private dadosOfertaCampanha(
+    simulacaoId: string,
+    fixa: { id: string; valorEntrada: Prisma.Decimal; valorParcela: Prisma.Decimal; semanasIniciais: number | null },
+    prazoMeses: number,
+    c: { parcelaNormal: number; numeroParcelas: number },
+  ): Prisma.OfertaUncheckedCreateInput {
+    return {
+      simulacaoId,
+      tipo: 'OFERTA_FIXA',
+      origemCalculo: 'VALOR_VENDA_ATIVO',
+      valorEntrada: fixa.valorEntrada,
+      prazoMeses,
+      frequencia: 'SEMANAL',
+      valorParcela: reais(c.parcelaNormal),
+      numeroParcelas: c.numeroParcelas,
+      ofertaFixaId: fixa.id,
+      semanasIniciais: fixa.semanasIniciais,
+      valorSemanaInicial: fixa.valorParcela,
+    };
+  }
+
   // Fora do parâmetro (decisão 03/08, opção b): no modo catálogo NÃO bloqueia —
   // a oferta é marcada e a proposta exigirá alçada antes de formalizar.
   private avaliarForaParametro(
@@ -189,11 +248,13 @@ export class SimulacaoService {
       status: string;
       valorVenda: Prisma.Decimal | null;
       ofertaFixaId: string | null;
+      marca: string | null;
+      modelo: string | null;
     } | null = null;
     if (dto.ativoId) {
       ativo = await this.prisma.db.ativo.findFirst({
         where: { id: dto.ativoId },
-        select: { id: true, descricao: true, status: true, valorVenda: true, ofertaFixaId: true },
+        select: { id: true, descricao: true, status: true, valorVenda: true, ofertaFixaId: true, marca: true, modelo: true },
       });
       if (!ativo) {
         throw new NotFoundException({ erro: 'nao_encontrado', mensagem: 'Ativo não encontrado' });
@@ -280,36 +341,43 @@ export class SimulacaoService {
       },
     });
 
-    // Oferta FIXA vinculada ao ativo (Doc 2 §4-A.3) — valores desenhados, em destaque.
-    if (ativo?.ofertaFixaId) {
-      const fixa = await this.prisma.db.ofertaFixa.findFirst({ where: { id: ativo.ofertaFixaId } });
-      if (fixa && this.ofertaFixa.estaVigente(fixa)) {
-        // Fator de PRAZO da fonte vigente (Bloco C): Catálogo usa a fonte única
-        // 4,3452/2,1726; modo legado mantém as colunas da versão.
-        const fator =
-          fixa.frequencia === 'MENSAL'
-            ? 1
-            : fixa.frequencia === 'QUINZENAL'
-              ? (cat ? FATORES_CATALOGO.contratoQuinzenal : params!.fatorQuinzenal)
-              : (cat ? FATORES_CATALOGO.contratoSemanal : params!.fatorSemanal);
-        await this.prisma.db.oferta.create({
-          data: {
-            simulacaoId: simulacao.id,
-            tipo: 'OFERTA_FIXA',
-            origemCalculo: 'VALOR_VENDA_ATIVO',
-            valorEntrada: fixa.valorEntrada,
-            prazoMeses: fixa.prazoMeses,
-            frequencia: fixa.frequencia,
-            valorParcela: fixa.valorParcela,
-            numeroParcelas: Math.max(1, Math.round(fixa.prazoMeses * fator)),
-          },
-        });
+    // Proteção do produto PV antes de qualquer preço (campanha e padrão).
+    if (cat) await this.aplicarProtecaoPV(cat, valorAvista);
+
+    // CAMPANHAS (Doc 2 §4-A.3) — vínculo no cadastro ou modelo do ativo, em destaque.
+    for (const fixa of ativo ? await this.ofertaFixa.aplicaveisAoAtivo(ativo) : []) {
+      if (fixa.molde === 'SEMANAS_INICIAIS') {
+        // Semanas iniciais (10/12): N semanas no valor fixo + parcela normal
+        // do motor vigente no prazo restante. Prazo sugerido = o da campanha.
+        const c = await this.precificarCampanha(cat, params, valorAvista, fixa, fixa.prazoMeses);
+        if (c) await this.prisma.db.oferta.create({ data: this.dadosOfertaCampanha(simulacao.id, fixa, fixa.prazoMeses, c) });
+        continue;
       }
+      // Fator de PRAZO da fonte vigente (Bloco C): Catálogo usa a fonte única
+      // 4,3452/2,1726; modo legado mantém as colunas da versão.
+      const fator =
+        fixa.frequencia === 'MENSAL'
+          ? 1
+          : fixa.frequencia === 'QUINZENAL'
+            ? (cat ? FATORES_CATALOGO.contratoQuinzenal : params!.fatorQuinzenal)
+            : (cat ? FATORES_CATALOGO.contratoSemanal : params!.fatorSemanal);
+      await this.prisma.db.oferta.create({
+        data: {
+          simulacaoId: simulacao.id,
+          tipo: 'OFERTA_FIXA',
+          origemCalculo: 'VALOR_VENDA_ATIVO',
+          valorEntrada: fixa.valorEntrada,
+          prazoMeses: fixa.prazoMeses,
+          frequencia: fixa.frequencia,
+          valorParcela: fixa.valorParcela,
+          numeroParcelas: Math.max(1, Math.round(fixa.prazoMeses * fator)),
+          ofertaFixaId: fixa.id,
+        },
+      });
     }
 
     // Ofertas PADRÃO — pula combos cuja entrada não cabe no VA. Fonte: Catálogo
     // (produto/variante ATIVOS) ou combos legados dos parâmetros do simulador.
-    if (cat) await this.aplicarProtecaoPV(cat, valorAvista);
     const combosPadrao = cat
       ? cat.ofertasPadrao.map((o) => ({ valorEntrada: o.valorEntrada, prazoMeses: o.prazoMeses, frequencia: o.frequencia }))
       : params!.ofertasPadrao;
@@ -366,6 +434,26 @@ export class SimulacaoService {
     const valorAvista = cent(s.valorAvista);
     const cat = await this.fonteCatalogo(s.ativoId);
     if (cat) await this.aplicarProtecaoPV(cat, valorAvista);
+
+    // Campanha de semanas iniciais em outro prazo (§4-A.3): entrada e
+    // frequência vêm da campanha; o operador escolhe só o prazo.
+    if (dto.ofertaFixaId) {
+      const ativo = s.ativoId
+        ? await this.prisma.db.ativo.findFirst({ where: { id: s.ativoId }, select: { ofertaFixaId: true, marca: true, modelo: true, descricao: true } })
+        : null;
+      const fixa = ativo ? (await this.ofertaFixa.aplicaveisAoAtivo(ativo)).find((o) => o.id === dto.ofertaFixaId) : undefined;
+      if (!fixa || fixa.molde !== 'SEMANAS_INICIAIS') {
+        throw new UnprocessableEntityException({ erro: 'campanha_indisponivel', mensagem: 'A campanha não vale para este veículo (desativada, fora de vigência ou de outro modelo)' });
+      }
+      const params = cat ? null : await this.parametros.vigente();
+      const c = await this.precificarCampanha(cat, params, valorAvista, fixa, dto.prazoMeses);
+      if (!c) {
+        throw new UnprocessableEntityException({ erro: 'prazo_invalido', mensagem: `O prazo precisa ser maior que as ${fixa.semanasIniciais} semanas da campanha` });
+      }
+      await this.prisma.db.oferta.create({ data: this.dadosOfertaCampanha(simulacaoId, fixa, dto.prazoMeses, c) });
+      await this.auditar('simulacao_cenario_calculado', simulacaoId, { ofertaFixaId: fixa.id, prazoMeses: dto.prazoMeses, campanha: true });
+      return this.detalhe(simulacaoId);
+    }
 
     let foraParametroMotivo: string | null = null;
     let r: { parcelaFinal: number; numeroParcelas: number };
@@ -481,6 +569,11 @@ export class SimulacaoService {
     if (!s) {
       throw new NotFoundException({ erro: 'nao_encontrado', mensagem: 'Simulação não encontrada' });
     }
+    const idsCampanha = [...new Set(s.ofertas.map((o) => o.ofertaFixaId).filter((x): x is string => !!x))];
+    const campanhas = new Map(
+      (idsCampanha.length ? await this.prisma.db.ofertaFixa.findMany({ where: { id: { in: idsCampanha } }, select: { id: true, nome: true, molde: true } }) : [])
+        .map((c) => [c.id, c]),
+    );
     const cliente = s.titular
       ? { nome: s.titular.nome, cpf: s.titular.cpfCnpj, telefone: null as string | null, titularId: s.titular.id }
       : s.lead
@@ -510,6 +603,13 @@ export class SimulacaoService {
         selecionada: o.selecionada,
         foraParametro: o.foraParametro,
         foraParametroMotivo: o.foraParametroMotivo,
+        // Campanha de origem (§4-A.3): nome para o card e, no molde semanas
+        // iniciais, as N semanas no valor fixo antes da parcela normal.
+        campanha: o.ofertaFixaId && campanhas.get(o.ofertaFixaId)
+          ? { id: o.ofertaFixaId, nome: campanhas.get(o.ofertaFixaId)!.nome, molde: campanhas.get(o.ofertaFixaId)!.molde.toLowerCase() }
+          : null,
+        semanasIniciais: o.semanasIniciais,
+        valorSemanaInicial: o.valorSemanaInicial ? cent(o.valorSemanaInicial) : null,
       })),
     };
   }
@@ -544,6 +644,8 @@ export class SimulacaoService {
               numeroParcelas: sel.numeroParcelas,
               frequencia: FREQ_API[sel.frequencia] ?? 'semanal',
               prazoMeses: sel.prazoMeses,
+              semanasIniciais: sel.semanasIniciais,
+              valorSemanaInicial: sel.valorSemanaInicial ? cent(sel.valorSemanaInicial) : null,
             }
           : null,
         propostaId: s.proposta?.id ?? null,

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { formatCurrency } from '@azit/utils';
+import { formatCurrency, rotuloPlanoParcelas } from '@azit/utils';
 import { originacaoService, PropostaResumo } from '../services/originacao.service';
 import { StatusBadge } from '../components/StatusBadge';
 import { Modal } from '../components/Modal';
@@ -45,7 +45,7 @@ export function PropostasPage() {
   const colunas: Coluna<PropostaResumo>[] = [
     { chave: 'cliente', titulo: 'Cliente', celular: 'titulo', render: (p) => p.titular },
     { chave: 'ativo', titulo: 'Ativo', celular: 'subtitulo', render: (p) => p.ativo },
-    { chave: 'parcelas', titulo: 'Parcelas', alinhar: 'center', celular: 'destaque', classe: 'tabular-nums', render: (p) => `${p.numeroParcelas}× ${formatCurrency(p.valorParcela)}` },
+    { chave: 'parcelas', titulo: 'Parcelas', alinhar: 'center', celular: 'destaque', classe: 'tabular-nums', render: (p) => rotuloPlanoParcelas(p) },
     { chave: 'status', titulo: 'Status', render: (p) => <StatusBadge label={LABEL_STATUS[p.status] ?? p.status} colors={PROPOSTA_STATUS_COLORS} /> },
   ];
 
@@ -110,7 +110,7 @@ export function PropostasPage() {
                         style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
                         <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>{p.titular}</div>
                         <div style={{ color: 'var(--text-muted)' }}>{p.ativo}</div>
-                        <div className="mt-[4px] tabular-nums" style={{ color: 'var(--text-body)' }}>{p.numeroParcelas}× {formatCurrency(p.valorParcela)} · {p.prazoSemanas}sem</div>
+                        <div className="mt-[4px] tabular-nums" style={{ color: 'var(--text-body)' }}>{rotuloPlanoParcelas(p)} · {p.prazoSemanas}sem</div>
                       </div>
                     ))}
                   </div>
@@ -132,7 +132,7 @@ export function PropostasPage() {
             <div className="grid grid-cols-2 gap-[8px]">
               <Campo label="Entrada" valor={formatCurrency(modalP.valorEntrada)} />
               <Campo label="Modalidade" valor={modalP.modalidade} />
-              <Campo label="Parcelas" valor={`${modalP.numeroParcelas}× ${formatCurrency(modalP.valorParcela)}`} />
+              <Campo label="Parcelas" valor={rotuloPlanoParcelas(modalP)} />
               <Campo label="Prazo" valor={`${modalP.prazoSemanas} semanas`} />
             </div>
             <Botao variante="primaria" className="mt-[4px] w-full" onClick={() => { const pid = modalP.id; setModalP(null); navigate(`/propostas/${pid}`); }}>

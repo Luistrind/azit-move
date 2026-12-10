@@ -29,8 +29,15 @@ export function textoCompra(p: {
   frequencia: string;
   prazoMeses: number | null;
   validaAte: string | null;
+  // Campanha com semanas iniciais (doc 02 §4-A.3): N semanas no valor fixo,
+  // depois a parcela normal (valorParcela).
+  semanasIniciais?: number | null;
+  valorSemanaInicial?: number | null;
 }): Mensagem {
-  const parcela = `${formatCurrency(p.valorParcela)} ${porFrequencia(p.frequencia)}`;
+  const campanha = p.semanasIniciais && p.valorSemanaInicial != null;
+  const parcela = campanha
+    ? `${p.semanasIniciais} semanas de ${formatCurrency(p.valorSemanaInicial!)}, depois ${formatCurrency(p.valorParcela)} ${porFrequencia(p.frequencia)}`
+    : `${formatCurrency(p.valorParcela)} ${porFrequencia(p.frequencia)}`;
   const prazo = p.prazoMeses ? `em ${p.prazoMeses} meses` : '';
   const linhas = [
     `${ola(p.nome)} Segue a simulação da Azit Move:`,
@@ -47,11 +54,14 @@ export function textoCompra(p: {
     texto: linhas.join('\n'),
     pdf: {
       titulo: `Simulação · ${p.veiculo}`,
-      destaque: { rotulo: 'Parcela', valor: parcela },
+      destaque: campanha
+        ? { rotulo: `Nas ${p.semanasIniciais} primeiras semanas`, valor: `${formatCurrency(p.valorSemanaInicial!)} ${porFrequencia(p.frequencia)}` }
+        : { rotulo: 'Parcela', valor: parcela },
       linhas: [
         { rotulo: 'Veículo', valor: p.veiculo },
         { rotulo: 'Valor à vista', valor: formatCurrency(p.valorAvista) },
         { rotulo: 'Entrada', valor: formatCurrency(p.valorEntrada) },
+        ...(campanha ? [{ rotulo: 'Depois das semanas iniciais', valor: `${formatCurrency(p.valorParcela)} ${porFrequencia(p.frequencia)}` }] : []),
         ...(p.prazoMeses ? [{ rotulo: 'Prazo', valor: `${p.prazoMeses} meses` }] : []),
       ],
       observacoes: [

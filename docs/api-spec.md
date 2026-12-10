@@ -1886,3 +1886,15 @@ têm esses campos (a tela trata como zero).
 - `GET /protestos/:id/demonstrativo`, `GET /protestos/:id/anexo` → PDFs.
 - `POST /dev/protestos/:id/simular-assinatura` (fora de produção; só demonstrativo simulado, sem ZapSign configurada).
 - Webhook: o mesmo `POST /webhooks/zapsign` — documento que não é de contrato é reconhecido pelo protesto (`doc_signed` → baixa o PDF assinado e monta o anexo).
+
+---
+
+## Campanhas — semanas iniciais (doc 02 §4-A.3, 10/12/2026)
+
+A antiga "oferta fixa" (`OfertaFixa`) aparece nas telas como **Campanha** e ganha o molde de semanas iniciais. Valores em **centavos**.
+
+- `GET /simulador/ofertas-fixas` → cada campanha ganha `molde` (`parcela_fixa` | `semanas_iniciais`), `semanasIniciais` e `modeloContem`.
+- `POST /simulador/ofertas-fixas` e `PATCH /simulador/ofertas-fixas/:id` (ADMIN/DIRETOR) aceitam `molde`, `semanasIniciais` e `modeloContem`. No molde semanas iniciais, `valorParcela` é o valor de cada semana inicial, `prazoMeses` é o prazo sugerido, a frequência é só `semanal` e as semanas são múltiplas de 4 (422 `campanha_invalida`). `modeloContem` faz a campanha valer para todo ativo do estoque cujo modelo contenha o texto.
+- `POST /simulacoes` → a campanha que vale para o ativo (vínculo no cadastro ou modelo) gera oferta `oferta_fixa` com `campanha: { id, nome, molde }`, `semanasIniciais` e `valorSemanaInicial`. Nesse caso `valorParcela` é a parcela **normal** (calculada sobre valor de venda − entrada, no prazo − N÷4 meses) e `numeroParcelas` é o total (N + normais).
+- `POST /simulacoes/:id/opcoes { …, ofertaFixaId }` → a campanha em outro prazo (a entrada e a frequência vêm da campanha). 422 `campanha_indisponivel`, `prazo_invalido`.
+- Proposta (`GET /propostas`, `GET /propostas/:id`) e contrato (`GET /contratos/:id`) passam a trazer `semanasIniciais` e `valorSemanaInicial`. O detalhe da proposta também traz `campanha: { id, nome }`. O valor global do contrato soma as N semanas. Na fatura, cada semana inicial é uma linha só ("valor promocional"). Na quitação, a semana inicial ainda não vencida entra pelo valor cheio.

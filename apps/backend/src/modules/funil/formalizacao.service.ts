@@ -17,6 +17,7 @@ import {
   DIA_MS,
   DIAS_POR_PERIODO,
   entradaAVista,
+  valorGlobalContrato,
 } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { motivoPreparacaoPendente, preparacaoAbertaDo } from '../ativo/preparacao.regras';
@@ -208,7 +209,11 @@ export class FormalizacaoService {
 
     const valorEntrada = cent(proposta.valorEntrada);
     const valorParcela = cent(proposta.valorParcela);
-    const valorTotal = valorEntrada + valorParcela * proposta.numeroParcelas;
+    // Campanha com semanas iniciais (doc 02 §4-A.3, 10/12): as N primeiras
+    // parcelas no valor fixo compõem o valor global (fórmula única em utils).
+    const semanasIniciais = proposta.semanasIniciais && proposta.valorSemanaInicial ? proposta.semanasIniciais : null;
+    const valorSemanaInicial = semanasIniciais && proposta.valorSemanaInicial ? cent(proposta.valorSemanaInicial) : null;
+    const valorTotal = valorGlobalContrato({ valorEntrada, numeroParcelas: proposta.numeroParcelas, valorParcela, semanasIniciais, valorSemanaInicial });
     const dataAssinatura = new Date();
     // V3 (Doc 2 §4-A.3): a periodicidade do contrato vem da FREQUÊNCIA da oferta
     // escolhida (mensal/quinzenal/semanal); legado sem frequência segue semanal.
@@ -284,6 +289,9 @@ export class FormalizacaoService {
         valorEntrada,
         numeroParcelas: proposta.numeroParcelas,
         valorParcelaInicial: valorParcela,
+        ofertaFixaId: proposta.ofertaFixaId ?? undefined,
+        semanasIniciais: semanasIniciais ?? undefined,
+        valorSemanaInicial: valorSemanaInicial ?? undefined,
         periodicidade: periodicidadeApi,
         entradaParcelada: proposta.simulacao?.ofertas.find((o) => o.selecionada)?.entradaParcelada ?? false,
         // Doc 02 §4-A.4 (27/09): o produto é COMPRA PARCELADA — o termo
@@ -419,6 +427,11 @@ export class FormalizacaoService {
       periodicidadePlural: pluralPorFreq[periodicidadeApi] ?? 'semanais',
       valorParcela: formatCurrency(valorParcela),
       valorParcelaExtenso: valorPorExtenso(valorParcela),
+      // Cláusula 3.2 (b) — redação PROVISÓRIA da campanha (jurídico valida):
+      // com semanas iniciais, a cláusula diz os dois valores de parcela.
+      condicaoParcelas: semanasIniciais && valorSemanaInicial !== null
+        ? `sendo as ${semanasIniciais} (${numeroPorExtenso(semanasIniciais)}) primeiras no valor promocional de ${formatCurrency(valorSemanaInicial)} (${valorPorExtenso(valorSemanaInicial)}) cada e as ${proposta.numeroParcelas - semanasIniciais} (${numeroPorExtenso(proposta.numeroParcelas - semanasIniciais)}) seguintes no valor inicial de ${formatCurrency(valorParcela)} (${valorPorExtenso(valorParcela)}) cada`
+        : `no valor inicial de ${formatCurrency(valorParcela)} (${valorPorExtenso(valorParcela)}) cada`,
       dataPrimeiraParcela: formatarDiaBR(dataPrimeira),
       vencimentoSubsequente: vencimentoPorFreq[periodicidadeApi] ?? vencimentoPorFreq.semanal,
       taxaMulta: taxas ? Number(taxas.taxaMultaAtraso.toString()) : 2,
@@ -430,7 +443,7 @@ export class FormalizacaoService {
       testemunha2Linha: linhaTestemunha(paramsAssinatura.testemunha2Nome, paramsAssinatura.testemunha2Cpf),
     });
     const snapshot = {
-      contrato: { numero: novo.numero, valorTotal, valorEntrada, numeroParcelas: proposta.numeroParcelas, valorParcela },
+      contrato: { numero: novo.numero, valorTotal, valorEntrada, numeroParcelas: proposta.numeroParcelas, valorParcela, ...(semanasIniciais ? { semanasIniciais, valorSemanaInicial, ofertaFixaId: proposta.ofertaFixaId } : {}) },
       // Doc 02 §20 passo 8: plano de proteção escolhido no upsell (Essencial é
       // o embutido; o adicional já está DENTRO da parcela acima).
       protecao: { plano: proposta.planoProtecao, adicionalPorPeriodo: cent(proposta.adicionalProtecao) },

@@ -12,7 +12,7 @@ import {
   StatusContratoCredito as StatusContratoCreditoPrisma,
 } from '@prisma/client';
 import { StatusContratoCredito, Credor, Periodicidade as PeriodicidadeTypes } from '@azit/types';
-import { diasAtrasoCalendario, gerarCronograma, centavosParaReaisString, inicioHojeBrasilUTC, dataCalendarioUTC, inicioDiaUTC, DIA_MS, DIAS_POR_PERIODO, fatorValorDesdeSemanal, FUSO_NEGOCIO, formatarInstanteBR, textoDoAceiteWhatsapp, type AceiteWhatsappRegistrado, entradaAVista } from '@azit/utils';
+import { diasAtrasoCalendario, ehSemanaInicial, gerarCronograma, centavosParaReaisString, inicioHojeBrasilUTC, dataCalendarioUTC, inicioDiaUTC, DIA_MS, DIAS_POR_PERIODO, fatorValorDesdeSemanal, FUSO_NEGOCIO, formatarInstanteBR, textoDoAceiteWhatsapp, type AceiteWhatsappRegistrado, entradaAVista } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { parametrosFaturamentoVigentes } from '../faturamento/parametros-faturamento.service';
 import { CriarContratoDto } from './dto/criar-contrato.dto';
@@ -260,13 +260,17 @@ export class ContratoService {
       });
     }
 
-    // Cronograma (puro, em centavos).
+    // Cronograma (puro, em centavos). Campanha: N primeiras no valor fixo.
+    const inicial = dto.semanasIniciais && dto.valorSemanaInicial != null
+      ? { quantidade: dto.semanasIniciais, valor: dto.valorSemanaInicial }
+      : undefined;
     const cronograma = gerarCronograma({
       numeroParcelas: dto.numeroParcelas,
       valorParcela: dto.valorParcelaInicial,
       valorTotal: saldoDevedor,
       dataPrimeiraParcela: dto.dataPrimeiraParcela,
       periodicidade: dto.periodicidade,
+      inicial,
     });
 
     const periodicidadePrisma = periodicidadeParaPrisma(dto.periodicidade);
@@ -302,6 +306,9 @@ export class ContratoService {
           saldoDevedor: reais(saldoDevedor),
           numeroParcelas: dto.numeroParcelas,
           valorParcelaInicial: reais(dto.valorParcelaInicial),
+          ofertaFixaId: dto.ofertaFixaId ?? null,
+          semanasIniciais: inicial ? inicial.quantidade : null,
+          valorSemanaInicial: inicial ? reais(inicial.valor) : null,
           periodicidade: periodicidadePrisma,
           modalidade: (
             { assinatura: 'ASSINATURA', compra_parcelada: 'COMPRA_PARCELADA', compra_vista: 'COMPRA_VISTA' } as const
@@ -377,6 +384,7 @@ export class ContratoService {
           valorEntrada: dto.valorEntrada,
           descricaoItem: itemFinanciamento.descricao,
           credorItem: itemFinanciamento.credor,
+          semanasIniciais: inicial?.quantidade,
         });
       }
 
@@ -403,6 +411,9 @@ export class ContratoService {
       // Proteção embutida na parcela, POR PERÍODO (feedback 18/08: "a proteção é
       // um item da fatura" — a composição discrimina principal × proteção).
       protecaoPorPeriodo?: number; // centavos
+      // Campanha (doc 02 §4-A.3, 10/12): as N primeiras parcelas são um valor
+      // ÚNICO promocional na fatura — uma linha, sem separar carro e proteção.
+      semanasIniciais?: number | null;
     },
   ): Promise<void> {
     await tx.parcela.createMany({
@@ -484,7 +495,18 @@ export class ContratoService {
       // Composição discriminada (18/08): quando a parcela embute proteção, a
       // fatura mostra DOIS itens — principal e proteção — somando o mesmo valor.
       const prot = p.protecaoPorPeriodo ?? 0;
-      if (prot > 0 && prot < cron.valorNominal) {
+      if (ehSemanaInicial(cron.numero, p.semanasIniciais)) {
+        await tx.itemFatura.create({
+          data: {
+            faturaId: fatura.id,
+            parcelaId: pc.id,
+            tipo: 'PRINCIPAL',
+            descricao: `Parcela ${cron.display} · valor promocional${sufixo}`,
+            valor: reais(cron.valorNominal),
+            credor,
+          },
+        });
+      } else if (prot > 0 && prot < cron.valorNominal) {
         await tx.itemFatura.create({
           data: {
             faturaId: fatura.id,
@@ -644,6 +666,9 @@ export class ContratoService {
       valorTotal: saldo,
       dataPrimeiraParcela: dataPrimeira,
       periodicidade,
+      inicial: contrato.semanasIniciais && contrato.valorSemanaInicial
+        ? { quantidade: contrato.semanasIniciais, valor: this.cent(contrato.valorSemanaInicial) }
+        : undefined,
     });
 
     // Proteção embutida congelada na contratação (protS semanal exata no
@@ -672,6 +697,7 @@ export class ContratoService {
         descricaoItem: item.descricao,
         credorItem: item.credor,
         protecaoPorPeriodo,
+        semanasIniciais: contrato.semanasIniciais,
       });
       await tx.contratoCredito.update({
         where: { id: contratoId },

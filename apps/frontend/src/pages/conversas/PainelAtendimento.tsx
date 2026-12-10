@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AreaSistema, EtiquetaContato, NOME_ETIQUETA_CONTATO } from '@azit/types';
-import { PRAZOS_PADRAO_COMPRA_MESES, formatCurrency, formatarWhatsapp, isoParaBR, reaisParaCentavos } from '@azit/utils';
+import { PRAZOS_PADRAO_COMPRA_MESES, ativoNaCampanha, formatCurrency, formatarWhatsapp, isoParaBR, reaisParaCentavos } from '@azit/utils';
 import { conversasService as svc, type Conversa } from '../../services/conversas.service';
 import { originacaoService, type SimulacaoResultado } from '../../services/originacao.service';
 import { operacoesService, type PreviaAcordo, type SimulacaoNovacao, type SimulacaoQuitacao } from '../../services/operacoes.service';
 import { faturaService } from '../../services/fatura.service';
+import { simuladorService } from '../../services/simulador.service';
 import { ETIQUETA_CONTATO_COLORS } from '../../config/statusColors';
 import { AREAS_ROTA_CONTRATO, AREAS_ROTA_FICHA_TITULAR, mensagemErro, useTemArea } from '../../lib/permissoes';
 import { dataBR, hojeBrasilISO } from '../../lib/datas';
@@ -201,6 +202,10 @@ function AbaLead({ c }: { c: Conversa }) {
 function SimuladorCompra({ c, onMandar }: { c: Conversa; onMandar: (m: Mensagem) => void }) {
   const qc = useQueryClient();
   const ativos = useQuery({ queryKey: ['atendimento-ativos'], queryFn: () => originacaoService.ativosOfereciveis(), staleTime: 60_000 });
+  // Campanhas vigentes (doc 02 §4-A.3): vinculadas no cadastro ou pelo modelo.
+  const campanhas = useQuery({ queryKey: ['ofertas-fixas'], queryFn: () => simuladorService.ofertasFixas(), staleTime: 60_000 });
+  const campanhaDo = (a: { ofertaFixaId?: string | null; marca?: string | null; modelo?: string | null; descricao: string }) =>
+    campanhas.data?.find((c) => c.vigente && (c.id === a.ofertaFixaId || ativoNaCampanha(c.modeloContem, a))) ?? null;
   const [ativoId, setAtivoId] = useState<string | null>(null);
   const [valorManual, setValorManual] = useState('');
   const [sim, setSim] = useState<SimulacaoResultado | null>(null);
@@ -247,7 +252,7 @@ function SimuladorCompra({ c, onMandar }: { c: Conversa; onMandar: (m: Mensagem)
   }
   const oferta = sim?.ofertas.find((o) => o.id === ofertaId) ?? null;
   const veiculo = sim ? (sim.ativo ? sim.ativo.descricao : sim.referencia ? `${sim.referencia.marca} ${sim.referencia.modelo} ${sim.referencia.anoModelo}` : 'Veículo de sua escolha') : '';
-  const nomeTipo: Record<string, string> = { oferta_fixa: 'Oferta fixa', padrao: 'Oferta padrão', personalizada: 'Condição informada' };
+  const nomeTipo: Record<string, string> = { oferta_fixa: 'Campanha', padrao: 'Oferta padrão', personalizada: 'Condição informada' };
 
   return (
     <div className="flex flex-col gap-[12px]">
@@ -267,7 +272,7 @@ function SimuladorCompra({ c, onMandar }: { c: Conversa; onMandar: (m: Mensagem)
             >
               <b className="text-[12.5px]">{a.descricao}</b>
               <span className="text-right text-[12.5px] font-bold tabular-nums">{a.valorVenda ? formatCurrency(a.valorVenda) : '—'}</span>
-              <span className="text-[11px]" style={muted}>{a.placa ?? 'sem placa'}{a.pacoteOfertaId ? ' · tem oferta fixa' : ''}</span>
+              <span className="text-[11px]" style={muted}>{a.placa ?? 'sem placa'}{campanhaDo(a) ? ` · campanha ${campanhaDo(a)!.nome}` : ''}</span>
               {a.preparacao && <span className="col-span-2"><AlertaPreparacao alerta={a.preparacao} compacto /></span>}
             </button>
           ))}
@@ -295,8 +300,8 @@ function SimuladorCompra({ c, onMandar }: { c: Conversa; onMandar: (m: Mensagem)
               style={{ border: ofertaId === o.id ? '1px solid var(--accent)' : borda, boxShadow: ofertaId === o.id ? 'inset 0 0 0 1px var(--accent)' : undefined, background: 'var(--surface)' }}
             >
               <span className="min-w-0 flex-1">
-                <b className="text-[12.5px]">{nomeTipo[o.tipo] ?? o.tipo}</b>
-                <span className="block text-[11px]" style={muted}>entrada {formatCurrency(o.valorEntrada)}{o.prazoMeses ? ` · ${o.prazoMeses} meses` : ''}{o.foraParametro ? ' · fora dos parâmetros' : ''}</span>
+                <b className="text-[12.5px]">{o.campanha?.nome ?? nomeTipo[o.tipo] ?? o.tipo}</b>
+                <span className="block text-[11px]" style={muted}>entrada {formatCurrency(o.valorEntrada)}{o.prazoMeses ? ` · ${o.prazoMeses} meses` : ''}{o.semanasIniciais && o.valorSemanaInicial != null ? ` · ${o.semanasIniciais} semanas de ${formatCurrency(o.valorSemanaInicial)}, depois a parcela ao lado` : ''}{o.foraParametro ? ' · fora dos parâmetros' : ''}</span>
               </span>
               <span className="text-right font-display text-[17px] font-bold leading-[1.1] tabular-nums">
                 {formatCurrency(o.valorParcela)}
@@ -321,7 +326,7 @@ function SimuladorCompra({ c, onMandar }: { c: Conversa; onMandar: (m: Mensagem)
             {c.janela.aberta && <Botao
               variante="primaria"
               disabled={!oferta}
-              onClick={() => oferta && onMandar(textoCompra({ nome, veiculo, valorAvista: sim.valorAvista, valorEntrada: oferta.valorEntrada, valorParcela: oferta.valorParcela, frequencia: oferta.frequencia, prazoMeses: oferta.prazoMeses, validaAte: sim.validaAte }))}
+              onClick={() => oferta && onMandar(textoCompra({ nome, veiculo, valorAvista: sim.valorAvista, valorEntrada: oferta.valorEntrada, valorParcela: oferta.valorParcela, frequencia: oferta.frequencia, prazoMeses: oferta.prazoMeses, validaAte: sim.validaAte, semanasIniciais: oferta.semanasIniciais, valorSemanaInicial: oferta.valorSemanaInicial }))}
             >
               Mandar ao cliente
             </Botao>}

@@ -21,6 +21,8 @@ export const simularOpcaoSchema = z.object({
   prazoMeses: z.coerce.number().int().min(1),
   frequencia: z.enum(['mensal', 'quinzenal', 'semanal']),
   entradaParcelada: z.boolean().default(false),
+  // Campanha de semanas iniciais em outro prazo (doc 02 §4-A.3, 10/12).
+  ofertaFixaId: z.string().min(1).optional(),
 });
 export type SimularOpcaoDto = z.infer<typeof simularOpcaoSchema>;
 

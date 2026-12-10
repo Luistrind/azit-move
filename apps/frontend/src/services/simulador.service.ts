@@ -26,9 +26,14 @@ export interface ParametrosSimulador {
   vigenteDesde: string;
 }
 
+// Campanha (doc 02 §4-A.3) — entidade OfertaFixa com dois moldes.
+export type MoldeCampanha = 'parcela_fixa' | 'semanas_iniciais';
 export interface OfertaFixaApi {
   id: string;
   nome: string;
+  molde: MoldeCampanha;
+  semanasIniciais: number | null;
+  modeloContem: string | null;
   valorEntrada: number;
   valorParcela: number;
   frequencia: 'mensal' | 'quinzenal' | 'semanal';
@@ -63,6 +68,9 @@ export const simuladorService = {
     valorParcela: number;
     frequencia: 'mensal' | 'quinzenal' | 'semanal';
     prazoMeses: number;
+    molde?: MoldeCampanha;
+    semanasIniciais?: number | null;
+    modeloContem?: string | null;
     vigenciaFim?: string;
   }): Promise<OfertaFixaApi> {
     const { data } = await api.post<OfertaFixaApi>('/api/v1/simulador/ofertas-fixas', body);

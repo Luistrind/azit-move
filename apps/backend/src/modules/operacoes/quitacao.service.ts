@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { anteciparParcela, anteciparParcelaComponentes, centavosParaReaisString, dataCalendarioUTC, DIA_MS, fatorValorPorFrequencia, inicioHojeBrasilUTC } from '@azit/utils';
+import { anteciparParcela, anteciparParcelaComponentes, ehSemanaInicial, centavosParaReaisString, dataCalendarioUTC, DIA_MS, fatorValorPorFrequencia, inicioHojeBrasilUTC } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { cumprirAcordosSePagos } from './acordo-cumprimento';
 import { CatalogoFonteService, ParametrosCatalogoCompraParcelada } from '../catalogo/catalogo-fonte.service';
@@ -55,6 +55,7 @@ export class QuitacaoService {
         taxaDescontoQuitacao: true,
         periodicidade: true,
         catalogoVersaoRef: true,
+        semanasIniciais: true,
       },
     });
     if (!contrato) {
@@ -204,6 +205,13 @@ export class QuitacaoService {
       const dias = Math.max(0, Math.floor((p.dataVencimento.getTime() - hoje.getTime()) / DIA_MS));
       const vf = cent(p.valorNominal);
       valorNominalTotal += vf;
+
+      // Campanha (doc 02 §4-A.3 regra 7, Luís 10/12): semana de valor fixo
+      // ainda não vencida entra pelo valor CHEIO — sem desconto nem isenção.
+      if (ehSemanaInicial(p.numero, contrato.semanasIniciais)) {
+        valorQuitacao += vf;
+        return { id: p.id, display: p.display, valorNominal: vf, valorPresente: vf, diasAteVencimento: dias, componentes: null };
+      }
 
       if (cat) {
         // F4 — por componente (bem / comissão / proteção) com as regras da versão.

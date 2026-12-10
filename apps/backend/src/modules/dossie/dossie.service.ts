@@ -4,7 +4,7 @@ import { promises as fs } from 'fs';
 import { join, extname } from 'path';
 import { randomUUID } from 'crypto';
 import { StatusParcela, TIPO_CUSTO_RECUPERACAO_LABEL, type TipoCustoRecuperacao } from '@azit/types';
-import { DIA_MS, dataCalendarioUTC, dataHojeBrasil, diaBrasil, diaDeColunaMista, formatCurrency, formatarInstanteBR, isoParaBR, nomeDiaSemanaISO, resolverStatusParcela, textoDoAceiteWhatsapp, type AceiteWhatsappRegistrado, type AcertoRescisao } from '@azit/utils';
+import { DIA_MS, ehSemanaInicial, dataCalendarioUTC, dataHojeBrasil, diaBrasil, diaDeColunaMista, formatCurrency, formatarInstanteBR, isoParaBR, nomeDiaSemanaISO, resolverStatusParcela, textoDoAceiteWhatsapp, type AceiteWhatsappRegistrado, type AcertoRescisao } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { CabecalhoDossie, DadosCustosAcerto, DadosHistorico, LinhaHistorico, SecaoSumario, htmlCapa, htmlCapaAnexo, htmlCapturas, htmlComprovantes, htmlCustosAcerto, htmlHistorico, htmlTextoContrato } from './dossie-html';
 import { comNavegador, contarPaginas, htmlParaPdf, juntarPdfs } from './pdf';
@@ -154,7 +154,7 @@ export class DossieService {
     const c = await this.prisma.db.contratoCredito.findFirstOrThrow({
       where: { id: contratoId },
       select: {
-        numero: true, dataAssinatura: true, numeroParcelas: true, periodicidade: true, valorParcelaInicial: true,
+        numero: true, dataAssinatura: true, numeroParcelas: true, periodicidade: true, valorParcelaInicial: true, semanasIniciais: true, valorSemanaInicial: true,
         valorEntrada: true, valorEntradaPago: true, entradaPagaEm: true, taxaMultaAtraso: true, taxaJurosAtraso: true, status: true, motivoEncerramento: true,
         ativo: { select: { descricao: true, placa: true, chassi: true } },
         itensContratados: { where: { natureza: 'RECORRENTE', deletedAt: null }, select: { descricao: true, valor: true } },
@@ -166,10 +166,16 @@ export class DossieService {
     const primeira = c.parcelas[0];
     const diaVencimento = c.periodicidade === 'SEMANAL' && primeira ? pluralDiaSemana(nomeDiaSemanaISO(dataCalendarioUTC(primeira.dataVencimento))) : null;
     const recorrentes = c.itensContratados.filter((i) => cent(i.valor) > 0);
-    const valorParcela = primeira ? cent(primeira.valorNominal) : cent(c.valorParcelaInicial);
-    const composicao = recorrentes.length
+    // Campanha (doc 02 §4-A.3): a parcela de referência é a NORMAL (a 1ª depois
+    // das semanas de valor fixo), e as semanas promocionais são citadas à parte.
+    const referencia = c.parcelas.find((p) => !ehSemanaInicial(p.numero, c.semanasIniciais)) ?? primeira;
+    const valorParcela = referencia ? cent(referencia.valorNominal) : cent(c.valorParcelaInicial);
+    const campanha = c.semanasIniciais && c.valorSemanaInicial
+      ? ` — as ${c.semanasIniciais} primeiras no valor promocional de ${formatCurrency(cent(c.valorSemanaInicial))}`
+      : '';
+    const composicao = (recorrentes.length
       ? `${formatCurrency(valorParcela)}${recorrentes.map((r) => ` + ${r.descricao.toLowerCase()} ${formatCurrency(cent(r.valor))}`).join('')}`
-      : `${formatCurrency(valorParcela)} (parcela da compra)`;
+      : `${formatCurrency(valorParcela)} (parcela da compra)`) + campanha;
 
     const linhas: LinhaHistorico[] = [];
     let pago = 0;

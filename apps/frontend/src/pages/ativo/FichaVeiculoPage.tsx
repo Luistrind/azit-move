@@ -433,7 +433,7 @@ function AbaCadastro({ f, podeOperar, onEditar }: { f: FichaVeiculo; podeOperar:
           <Dado rotulo="Valor de aquisição">{a.valorAquisicao ? formatCurrency(a.valorAquisicao) : '—'}</Dado>
           <Dado rotulo="Valor de venda">{a.valorVenda ? formatCurrency(a.valorVenda) : '—'}</Dado>
           <Dado rotulo="Referência FIPE">{a.fipe ? [a.fipe.modelo, a.fipe.referencia].filter(Boolean).join(' · ') : '—'}</Dado>
-          <Dado rotulo="Oferta fixa">{a.ofertaFixa?.nome ?? '—'}</Dado>
+          <Dado rotulo="Campanha vinculada">{a.ofertaFixa?.nome ?? '—'}</Dado>
           <Dado rotulo="Dono">{a.estruturaJuridica?.nome ?? 'sem estrutura — vincular'}</Dado>
           <div className="col-span-2 md:col-span-3">
             <Dado rotulo="Status">

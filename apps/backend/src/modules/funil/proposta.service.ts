@@ -183,6 +183,11 @@ export class PropostaService {
         // Condição fora do parâmetro (decisão 03/08): a proposta herda a marca
         // da oferta e exigirá aprovação de alçada antes da formalização.
         foraParametro: oferta.foraParametro,
+        // Campanha de origem (doc 02 §4-A.3, 10/12) — semanas iniciais seguem
+        // para o contrato (valorParcela acima é a parcela NORMAL).
+        ofertaFixaId: oferta.ofertaFixaId,
+        semanasIniciais: oferta.semanasIniciais,
+        valorSemanaInicial: oferta.valorSemanaInicial,
         status: 'PENDENTE',
         vinculos: {
           create: { titularId, papel: 'COMPRADOR_PRINCIPAL' },
@@ -659,6 +664,8 @@ export class PropostaService {
       valorParcela: cent(p.valorParcela),
       numeroParcelas: p.numeroParcelas,
       prazoSemanas: p.prazoSemanas,
+      semanasIniciais: p.semanasIniciais,
+      valorSemanaInicial: p.valorSemanaInicial ? cent(p.valorSemanaInicial) : null,
       contratoGeradoId: p.contratoGeradoId,
       foraParametro: p.foraParametro,
       createdAt: p.createdAt.toISOString(),
@@ -724,6 +731,9 @@ export class PropostaService {
     const pendencias = this.calcPendencias(p.vinculos, p.documentos);
     // Carro ainda em preparação (doc 02 §25.8): alerta e trava da formalização.
     const preparacaoVeiculo = p.ativo ? await preparacaoAbertaDo(this.prisma.db, p.ativo.id) : null;
+    const campanha = p.ofertaFixaId
+      ? await this.prisma.db.ofertaFixa.findFirst({ where: { id: p.ofertaFixaId }, select: { id: true, nome: true } })
+      : null;
     return {
       id: p.id,
       status: p.status.toLowerCase(),
@@ -741,6 +751,10 @@ export class PropostaService {
       valorParcela: cent(p.valorParcela),
       numeroParcelas: p.numeroParcelas,
       prazoSemanas: p.prazoSemanas,
+      // Campanha (doc 02 §4-A.3): N primeiras semanas no valor fixo.
+      campanha: campanha ? { id: campanha.id, nome: campanha.nome } : null,
+      semanasIniciais: p.semanasIniciais,
+      valorSemanaInicial: p.valorSemanaInicial ? cent(p.valorSemanaInicial) : null,
       contratoGeradoId: p.contratoGeradoId,
       // Trilha única (doc 02 §14, 2026-08-15): com análise aberta, o parecer legado sai da tela.
       analiseCadastro: p.analiseCadastro ? { id: p.analiseCadastro.id, status: p.analiseCadastro.status } : null,

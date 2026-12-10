@@ -5,6 +5,7 @@ export * from './money';
 export * from './formatters';
 export * from './documento';
 export * from './cronograma';
+export * from './campanha';
 export * from './regua';
 export * from './protesto';
 export * from './precificacao';

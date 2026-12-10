@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatCurrency } from '@azit/utils';
+import { formatCurrency, rotuloPlanoParcelas } from '@azit/utils';
 import { analiseService } from '../services/analise.service';
 import { contratoService } from '../services/contrato.service';
 import { originacaoService } from '../services/originacao.service';
@@ -241,9 +241,17 @@ export function PropostaDetalhePage() {
             <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-4">
               <Metrica tom="claro" label="Modalidade" valor={p.modalidade} />
               <Metrica tom="claro" label="Entrada" valor={formatCurrency(p.valorEntrada)} />
-              <Metrica tom="claro" label="Parcelas" valor={`${p.numeroParcelas}× ${formatCurrency(p.valorParcela)}`} />
+              <Metrica tom="claro" label="Parcelas" valor={rotuloPlanoParcelas(p)} />
               <Metrica tom="claro" label="Prazo" valor={`${p.prazoSemanas} semanas`} />
             </div>
+            {p.campanha && (
+              <div className="mt-[8px] text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                Campanha <b style={{ color: 'var(--text-primary)' }}>{p.campanha.nome}</b>
+                {p.semanasIniciais && p.valorSemanaInicial != null
+                  ? ` — as ${p.semanasIniciais} primeiras semanas são de ${formatCurrency(p.valorSemanaInicial)} (valor promocional; entram no valor global do contrato) e depois vale a parcela normal.`
+                  : '.'}
+              </div>
+            )}
           </Secao>
         </div>
       )}
@@ -300,7 +308,7 @@ export function PropostaDetalhePage() {
                 {/* âncora — sempre o financiamento do veículo */}
                 <div className="flex flex-wrap items-center gap-[10px]">
                   <span className="rounded-[6px] px-[8px] py-[2px] text-[11px] font-semibold" style={pilula}>Âncora</span>
-                  <span>Venda parcelada do veículo — {p.numeroParcelas}× {formatCurrency(p.valorParcela)}</span>
+                  <span>Venda parcelada do veículo — {rotuloPlanoParcelas(p)}</span>
                 </div>
                 {p.itens.map((it) => (
                   <div key={it.id} className="flex flex-wrap items-center gap-[10px]">
@@ -649,7 +657,7 @@ export function PropostaDetalhePage() {
           <Secao titulo="Revisão">
             <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2">
               <Campo label="Veículo" valor={p.veiculo} />
-              <Campo label="Condições" valor={`${formatCurrency(p.valorEntrada)} + ${p.numeroParcelas}× ${formatCurrency(p.valorParcela)}`} />
+              <Campo label="Condições" valor={`${formatCurrency(p.valorEntrada)} + ${rotuloPlanoParcelas(p)}`} />
               <div className="sm:col-span-2"><Campo label="Papéis" valor={p.papeis.map((v) => `${PAPEL_LABEL[v.papel]}: ${v.titular.nome}`).join(' · ')} /></div>
               <div className="sm:col-span-2"><Campo label="Parecer" valor={p.parecer ? `${p.parecer.resultado}${p.parecer.exigeGarantidor ? ' (exige garantidor)' : ''}` : '—'} /></div>
             </div>
@@ -673,7 +681,7 @@ export function PropostaDetalhePage() {
               <label className="flex flex-col gap-[4px]"><Lbl>1ª parcela (vencimento)</Lbl>
                 <input type="date" value={dataPrimeira} onChange={(e) => setDataPrimeira(e.target.value)} className={`${inputCls} w-[160px]`} style={inputStyle} /></label>
               <span className="basis-full text-[11.5px] sm:basis-auto sm:pb-[8px]" style={{ color: 'var(--text-muted)' }}>
-                {p.numeroParcelas} parcelas de {formatCurrency(p.valorParcela)} · a assinatura é imediata; a cobrança da entrada vence na previsão de ativação
+                {p.semanasIniciais && p.valorSemanaInicial != null ? rotuloPlanoParcelas(p) : <>{p.numeroParcelas} parcelas de {formatCurrency(p.valorParcela)}</>} · a assinatura é imediata; a cobrança da entrada vence na previsão de ativação
               </span>
               <Botao
                 variante="primaria"

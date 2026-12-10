@@ -8,6 +8,8 @@
 //   veiculo* (marca/anos/cor/placa/chassi/renavam/origem/combustivel/km),
 //   valorTotal/Extenso, valorEntrada/Extenso, valorSaldo/Extenso,
 //   numeroParcelas/Extenso, periodicidadePlural, valorParcela/Extenso,
+//   condicaoParcelas (valor de cada parcela; com campanha de semanas iniciais,
+//   os dois valores — doc 02 §4-A.3, redação provisória até o jurídico),
 //   dataPrimeiraParcela, vencimentoSubsequente, taxaMulta, taxaJuros,
 //   compradorAssinatura (nome + CPF na seção de assinaturas).
 // Assinatura digital externa (SuperSign etc.) é etapa da plataforma — fora do texto.
@@ -61,7 +63,7 @@ Quilometragem Atual: {{veiculoKm}}
 
 3.2. Condições de Pagamento: O valor total do veículo {{valorTotal}} ({{valorTotalExtenso}}) será pago da seguinte forma:
 a) Entrada: {{valorEntrada}} ({{valorEntradaExtenso}}).
-b) Saldo: {{valorSaldo}} ({{valorSaldoExtenso}}), pagos em {{numeroParcelas}} ({{numeroParcelasExtenso}}) parcelas {{periodicidadePlural}} e sucessivas, no valor inicial de {{valorParcela}} ({{valorParcelaExtenso}}) cada, vencendo-se a primeira em {{dataPrimeiraParcela}} e as demais {{vencimentoSubsequente}}.
+b) Saldo: {{valorSaldo}} ({{valorSaldoExtenso}}), pagos em {{numeroParcelas}} ({{numeroParcelasExtenso}}) parcelas {{periodicidadePlural}} e sucessivas, {{condicaoParcelas}}, vencendo-se a primeira em {{dataPrimeiraParcela}} e as demais {{vencimentoSubsequente}}.
 
 3.3. Atualização Monetária: As parcelas serão reajustadas anualmente, com base na variação acumulada do IPCA (Índice Nacional de Preços ao Consumidor Amplo) dos últimos 12 (doze) meses, contados a partir da data de assinatura deste contrato. Caso o IPCA deixe de ser divulgado, será utilizado outro índice oficial que o substitua. O VENDEDOR informará ao COMPRADOR o novo valor da parcela com pelo menos 30 (trinta) dias de antecedência ao vencimento da primeira parcela reajustada.
 

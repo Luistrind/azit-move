@@ -14,6 +14,10 @@ export interface ParametrosCronograma {
   valorTotal: number; // centavos — soma alvo (ex: saldo devedor pós-entrada)
   dataPrimeiraParcela: Date | string;
   periodicidade: PeriodicidadeCronograma;
+  // Campanha com semanas iniciais (doc 02 §4-A.3, 10/12): as `quantidade`
+  // primeiras parcelas valem `valor` (valor fixo promocional); as demais,
+  // valorParcela. A soma continua fechando em valorTotal (resíduo na última).
+  inicial?: { quantidade: number; valor: number };
 }
 
 export interface ParcelaCronograma {
@@ -53,8 +57,14 @@ export function gerarCronograma(p: ParametrosCronograma): ParcelaCronograma[] {
   if (!Number.isInteger(n) || n < 1) {
     throw new Error('numeroParcelas deve ser inteiro >= 1');
   }
+  const q = p.inicial?.quantidade ?? 0;
+  if (!Number.isInteger(q) || q < 0 || q >= n) {
+    throw new Error('inicial.quantidade deve ser inteiro entre 0 e numeroParcelas - 1');
+  }
+  const valorDe = (i: number) => (i <= q ? p.inicial!.valor : p.valorParcela);
   const base = new Date(p.dataPrimeiraParcela);
-  const somaAnteriores = p.valorParcela * (n - 1);
+  let somaAnteriores = 0;
+  for (let i = 1; i < n; i++) somaAnteriores += valorDe(i);
   const ultima = p.valorTotal - somaAnteriores;
 
   const parcelas: ParcelaCronograma[] = [];
@@ -63,7 +73,7 @@ export function gerarCronograma(p: ParametrosCronograma): ParcelaCronograma[] {
       numero: i,
       totalParcelas: n,
       display: `${i}/${n}`,
-      valorNominal: i < n ? p.valorParcela : ultima,
+      valorNominal: i < n ? valorDe(i) : ultima,
       dataVencimento: avancarVencimento(base, i - 1, p.periodicidade),
     });
   }
