@@ -4,12 +4,14 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { inicioHojeBrasilUTC, situacaoDaConta } from '@azit/utils';
+import { dataHojeBrasil, inicioHojeBrasilUTC, situacaoDaConta } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { QuitacaoService } from '../operacoes/quitacao.service';
 import { CriarContaDto } from './dto/criar-conta.dto';
 import { AtualizarContaDto } from './dto/atualizar-conta.dto';
 import { ContaApi, contaParaApi, mapearStatusConta } from './conta.mapper';
+import { SELECT_TIPO_CONTRATO, tiposDosContratos } from '../contrato/tipo-contrato';
+import { csvRelatorioContratos } from './relatorio-contratos';
 
 // Modelo de 3 camadas (doc 02 §5.2, 07/09): vigente = fase ATIVO; bloqueio é
 // carimbo (veiculoBloqueadoEm); situação financeira é calculada — inclusive o
@@ -110,6 +112,41 @@ export class ContaService {
   // VALOR PRESENTE — a mesma conta da quitação antecipada (QuitacaoService.simular,
   // liquidação total), contrato a contrato, somada. O nominal vem junto como
   // referência. Só contratos ATIVO entram (fase vigente, §5.2).
+  // Relatório de contratos da carteira (pedido Luís 10/12/2026) — "Exportar
+  // relatório" na tela Clientes da carteira. Só contratos de VEÍCULO (mesma
+  // classificação da Carteira); todas as fases menos Rascunho, com a situação
+  // na coluna própria (ativos e encerrados no mesmo arquivo).
+  async relatorioContratos(): Promise<{ nomeArquivo: string; conteudo: string }> {
+    const contratos = await this.prisma.db.contratoCredito.findMany({
+      where: { deletedAt: null, status: { not: 'RASCUNHO' }, ativoId: { not: null }, conta: { titular: { deletedAt: null } } },
+      select: {
+        ...SELECT_TIPO_CONTRATO,
+        status: true,
+        motivoEncerramento: true,
+        dataAssinatura: true,
+        valorTotal: true,
+        conta: { select: { titular: { select: { nome: true } } } },
+        ativo: {
+          select: { tipo: true, descricao: true, marca: true, modelo: true, anoModelo: true, placa: true, valorVenda: true, valorAquisicao: true },
+        },
+      },
+      orderBy: { numero: 'asc' },
+    });
+    const tipos = await tiposDosContratos(this.prisma.db, contratos);
+    const linhas = contratos
+      .filter((c) => c.ativo && tipos.get(c.id) === 'veiculo')
+      .map((c) => ({
+        numero: c.numero,
+        status: c.status,
+        motivoEncerramento: c.motivoEncerramento,
+        dataAssinatura: c.dataAssinatura,
+        valorTotal: c.valorTotal,
+        titular: c.conta.titular.nome,
+        ativo: c.ativo!,
+      }));
+    return { nomeArquivo: `contratos-carteira-${dataHojeBrasil()}.csv`, conteudo: csvRelatorioContratos(linhas) };
+  }
+
   async resumoCarteira() {
     const posicoes = await this.carteira();
     const contratos = await this.prisma.db.contratoCredito.findMany({

@@ -21,6 +21,19 @@ export function CarteiraClientesPage() {
   const [params, setParams] = useSearchParams();
   const filtro = params.get('situacao');
   const [busca, setBusca] = useState('');
+  const [exportando, setExportando] = useState(false);
+  const [erroExportar, setErroExportar] = useState<string | null>(null);
+  const exportar = async () => {
+    setExportando(true);
+    setErroExportar(null);
+    try {
+      await contaService.baixarRelatorioContratos();
+    } catch {
+      setErroExportar('Não foi possível gerar o relatório. Tente de novo.');
+    } finally {
+      setExportando(false);
+    }
+  };
 
   const carteira = useQuery({ queryKey: ['carteira-contas'], queryFn: () => contaService.carteira() });
   const resumo = useQuery({ queryKey: ['carteira-resumo'], queryFn: () => contaService.resumo(), staleTime: 5 * 60_000 });
@@ -89,7 +102,22 @@ export function CarteiraClientesPage() {
         <span className="ml-auto text-[12px]" style={{ color: 'var(--text-muted)' }}>
           {lista.length} conta{lista.length === 1 ? '' : 's'}
         </span>
+        <button
+          type="button"
+          onClick={exportar}
+          disabled={exportando}
+          title="Planilha com um contrato de veículo por linha: contrato, modelo, ano, placa, FIPE, valor de aquisição, cliente, data, situação e valor do contrato"
+          className="min-h-[30px] rounded-full border px-[12px] text-[12px] font-semibold"
+          style={{ background: 'var(--surface)', color: 'var(--text-primary)', borderColor: 'var(--border)', opacity: exportando ? 0.6 : 1 }}
+        >
+          {exportando ? 'Gerando…' : 'Exportar relatório'}
+        </button>
       </div>
+      {erroExportar && (
+        <p role="alert" className="text-[12px]" style={{ color: 'var(--danger-fg)' }}>
+          {erroExportar}
+        </p>
+      )}
 
       {/* Celular: cartões */}
       <div className="flex flex-col gap-[8px] md:hidden">

@@ -1898,3 +1898,9 @@ A antiga "oferta fixa" (`OfertaFixa`) aparece nas telas como **Campanha** e ganh
 - `POST /simulacoes` → a campanha que vale para o ativo (vínculo no cadastro ou modelo) gera oferta `oferta_fixa` com `campanha: { id, nome, molde }`, `semanasIniciais` e `valorSemanaInicial`. Nesse caso `valorParcela` é a parcela **normal** (calculada sobre valor de venda − entrada, no prazo − N÷4 meses) e `numeroParcelas` é o total (N + normais).
 - `POST /simulacoes/:id/opcoes { …, ofertaFixaId }` → a campanha em outro prazo (a entrada e a frequência vêm da campanha). 422 `campanha_indisponivel`, `prazo_invalido`.
 - Proposta (`GET /propostas`, `GET /propostas/:id`) e contrato (`GET /contratos/:id`) passam a trazer `semanasIniciais` e `valorSemanaInicial`. O detalhe da proposta também traz `campanha: { id, nome }`. O valor global do contrato soma as N semanas. Na fatura, cada semana inicial é uma linha só ("valor promocional"). Na quitação, a semana inicial ainda não vencida entra pelo valor cheio.
+
+## Relatório de contratos da carteira (pedido Luís, 10/12/2026)
+
+`GET /api/v1/contas/carteira/relatorio-contratos` — área Carteira e cobrança. Devolve um CSV (`text/csv; charset=utf-8`, com BOM, separador `;`, vírgula decimal, datas DD/MM/AAAA no fuso do Brasil) com um contrato de **veículo** por linha (mesma classificação da Carteira: Reembolso Parcelado, crédito avulso e Termo de novação ficam fora), em todas as fases menos Rascunho, ordenado pelo número.
+
+Colunas: Contrato · Modelo (marca + modelo do cadastro, ou a descrição) · Ano modelo · Placa · FIPE (`ativo.valorVenda`) · Valor aquisição · Cliente · Data (assinatura) · Situação (fase; no encerrado, `Encerrado · <motivo>`) · Valor contrato (`valorTotal`). Nome do arquivo: `contratos-carteira-AAAA-MM-DD.csv`. Na tela: botão **Exportar relatório** em Clientes da carteira.

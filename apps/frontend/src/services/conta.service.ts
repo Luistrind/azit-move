@@ -36,6 +36,17 @@ export const contaService = {
     const { data } = await api.get<ResumoCarteira>('/api/v1/contas/carteira/resumo');
     return data;
   },
+  // Relatório de contratos de veículo (CSV para o Excel) — tela Clientes da carteira.
+  async baixarRelatorioContratos(): Promise<void> {
+    const resp = await api.get('/api/v1/contas/carteira/relatorio-contratos', { responseType: 'blob' });
+    const nome = /filename="([^"]+)"/.exec(String(resp.headers['content-disposition'] ?? ''))?.[1] ?? 'contratos-carteira.csv';
+    const url = URL.createObjectURL(resp.data as Blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nome;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
   async carteira(): Promise<PosicaoConta[]> {
     const { data } = await api.get<PosicaoConta[]>('/api/v1/contas/carteira');
     return data;

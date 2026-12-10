@@ -19,3 +19,12 @@ export enum SituacaoFinanceiraContrato {
   EM_ACORDO = 'Em acordo',
 }
 
+// Motivo do encerramento (doc 02 §5.2) — chaves lower_snake como a API envia.
+// Fonte única do rótulo: a ficha (statusColors reexporta) e o relatório de
+// contratos da carteira (CSV gerado no backend) leem daqui.
+export const MOTIVO_ENCERRAMENTO_LABEL: Record<string, string> = {
+  quitacao: 'Quitação',
+  novacao: 'Novação',
+  rescisao: 'Rescisão', // carro retomado ou devolvido pelo cliente (doc 02 §29.3)
+  cancelamento: 'Cancelamento',
+};

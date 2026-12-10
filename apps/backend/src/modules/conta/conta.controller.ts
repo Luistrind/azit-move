@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { AreaSistema, RoleUsuario } from '@prisma/client';
@@ -56,6 +57,17 @@ export class ContaController {
   @Get('carteira')
   carteira() {
     return this.contaService.carteira();
+  }
+
+  // Relatório de contratos de veículo em CSV (pedido Luís 10/12/2026) — botão
+  // "Exportar relatório" da tela Clientes da carteira. BOM para o Excel abrir
+  // os acentos certos.
+  @Get('carteira/relatorio-contratos')
+  async relatorioContratos(@Res() res: { header: (k: string, v: string) => unknown; send: (b: string) => unknown }) {
+    const { nomeArquivo, conteudo } = await this.contaService.relatorioContratos();
+    res.header('Content-Type', 'text/csv; charset=utf-8');
+    res.header('Content-Disposition', `attachment; filename="${nomeArquivo}"`);
+    res.send('\uFEFF' + conteudo);
   }
 
   // Resumo da grade de clientes (doc 02 §27.8): valor sob gestão nominal e a

@@ -39,13 +39,9 @@ export const CONTRATO_STATUS_COLORS: Record<string, StatusColor> = {
 };
 
 // Motivo do encerramento (doc 02 §5.2) — chaves lower_snake como a API envia.
-// Antes a ficha imprimia o valor cru ('rescisao'); rótulo e cor vivem aqui.
-export const MOTIVO_ENCERRAMENTO_LABEL: Record<string, string> = {
-  quitacao: 'Quitação',
-  novacao: 'Novação',
-  rescisao: 'Rescisão', // carro retomado ou devolvido pelo cliente (doc 02 §29.3)
-  cancelamento: 'Cancelamento',
-};
+// Antes a ficha imprimia o valor cru ('rescisao'). A cor vive aqui; o rótulo
+// mora em @azit/types (fonte única da tela e do relatório de contratos).
+export { MOTIVO_ENCERRAMENTO_LABEL } from '@azit/types';
 export const MOTIVO_ENCERRAMENTO_COLORS: Record<string, StatusColor> = {
   quitacao: { bg: 'var(--ok-bg)', fg: 'var(--ok-fg)' },
   novacao: { bg: 'var(--violet-bg)', fg: 'var(--violet-fg)' },
