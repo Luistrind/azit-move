@@ -578,53 +578,7 @@ export class FormalizacaoService {
       include: { conta: { include: { titular: { select: { id: true, nome: true, cpfCnpj: true, email: true, whatsapp: true, asaasCustomerId: true } } } } },
     });
     if (!contrato) throw new NotFoundException({ erro: 'nao_encontrado', mensagem: 'Contrato não encontrado' });
-    // Pacote: todos os contratos VIVOS da proposta (veículo + apartados) precisam
-    // estar assinados pelo titular e pela Azit antes de cobrar a entrada. O
-    // contrato cancelado de uma formalização anterior (ENCERRADO) não conta —
-    // senão bloquearia a entrada do contrato novo para sempre.
-    if (contrato.propostaPacoteId) {
-      const pendente = await this.prisma.db.contratoCredito.findFirst({
-        where: {
-          propostaPacoteId: contrato.propostaPacoteId,
-          status: { not: 'ENCERRADO' },
-          OR: [{ assinaturaTitularEm: null }, { assinaturaAzitEm: null }],
-        },
-        select: { numero: true },
-      });
-      if (pendente) {
-        throw new UnprocessableEntityException({
-          erro: 'assinatura_pendente',
-          mensagem: 'Todos os contratos do pacote precisam estar assinados (titular + Azit) antes de cobrar a entrada',
-        });
-      }
-    } else if (!contrato.assinaturaTitularEm || !contrato.assinaturaAzitEm) {
-      throw new UnprocessableEntityException({
-        erro: 'assinatura_pendente',
-        mensagem: 'O contrato precisa estar assinado pelo titular e pela Azit antes de cobrar a entrada',
-      });
-    }
-    if (!['AGUARDANDO_ASSINATURA', 'AGUARDANDO_PAGAMENTO_INICIAL'].includes(contrato.status)) {
-      throw new UnprocessableEntityException({
-        erro: 'estado_invalido',
-        mensagem: 'Contrato não está aguardando assinatura/pagamento inicial',
-      });
-    }
-    // Gate do dia zero (doc 02 §4-A.3): a origem de capital deixou de ser
-    // exigida em 20/09 (§19) — o lastro é a estrutura jurídica, obrigatória no
-    // cadastro do ativo. O que ainda barra aqui é o contrato sem estrutura, que
-    // deixaria o recebível sem dono de capital.
-    if (contrato.ativoId) {
-      const ativo = await this.prisma.db.ativo.findFirst({
-        where: { id: contrato.ativoId },
-        select: { estruturaJuridicaId: true },
-      });
-      if (!ativo?.estruturaJuridicaId) {
-        throw new UnprocessableEntityException({
-          erro: 'estrutura_ausente',
-          mensagem: 'O veículo deste contrato não tem estrutura jurídica dona — vincule em Frota e estoque antes de gerar a cobrança da entrada (é ela que lastreia os recebíveis)',
-        });
-      }
-    }
+    await this.validarProntoParaEntrada(contrato);
 
     // Contrato SEM entrada (doc 02 §4-A.3, 2026-08-16): upgrade de veículo e
     // Reembolso Parcelado podem nascer sem entrada — nada a cobrar (o Asaas
@@ -687,6 +641,61 @@ export class FormalizacaoService {
       entradaParcelada: contrato.entradaParcelada,
       cobranca: { id: cobranca.id, valor: cobranca.value, simulada: cobranca.simulada },
     };
+  }
+
+  // Portão da entrada (doc 02 §4-A.3): pacote todo assinado (titular + Azit),
+  // contrato aguardando assinatura/pagamento inicial e veículo com estrutura
+  // jurídica. Vale para GERAR a cobrança e para REGISTRAR a entrada paga por fora.
+  async validarProntoParaEntrada(contrato: {
+    propostaPacoteId: string | null; assinaturaTitularEm: Date | null; assinaturaAzitEm: Date | null; status: string; ativoId: string | null;
+  }) {
+    // Pacote: todos os contratos VIVOS da proposta (veículo + apartados) precisam
+    // estar assinados pelo titular e pela Azit antes de cobrar a entrada. O
+    // contrato cancelado de uma formalização anterior (ENCERRADO) não conta —
+    // senão bloquearia a entrada do contrato novo para sempre.
+    if (contrato.propostaPacoteId) {
+      const pendente = await this.prisma.db.contratoCredito.findFirst({
+        where: {
+          propostaPacoteId: contrato.propostaPacoteId,
+          status: { not: 'ENCERRADO' },
+          OR: [{ assinaturaTitularEm: null }, { assinaturaAzitEm: null }],
+        },
+        select: { numero: true },
+      });
+      if (pendente) {
+        throw new UnprocessableEntityException({
+          erro: 'assinatura_pendente',
+          mensagem: 'Todos os contratos do pacote precisam estar assinados (titular + Azit) antes de cobrar a entrada',
+        });
+      }
+    } else if (!contrato.assinaturaTitularEm || !contrato.assinaturaAzitEm) {
+      throw new UnprocessableEntityException({
+        erro: 'assinatura_pendente',
+        mensagem: 'O contrato precisa estar assinado pelo titular e pela Azit antes de cobrar a entrada',
+      });
+    }
+    if (!['AGUARDANDO_ASSINATURA', 'AGUARDANDO_PAGAMENTO_INICIAL'].includes(contrato.status)) {
+      throw new UnprocessableEntityException({
+        erro: 'estado_invalido',
+        mensagem: 'Contrato não está aguardando assinatura/pagamento inicial',
+      });
+    }
+    // Gate do dia zero (doc 02 §4-A.3): a origem de capital deixou de ser
+    // exigida em 20/09 (§19) — o lastro é a estrutura jurídica, obrigatória no
+    // cadastro do ativo. O que ainda barra aqui é o contrato sem estrutura, que
+    // deixaria o recebível sem dono de capital.
+    if (contrato.ativoId) {
+      const ativo = await this.prisma.db.ativo.findFirst({
+        where: { id: contrato.ativoId },
+        select: { estruturaJuridicaId: true },
+      });
+      if (!ativo?.estruturaJuridicaId) {
+        throw new UnprocessableEntityException({
+          erro: 'estrutura_ausente',
+          mensagem: 'O veículo deste contrato não tem estrutura jurídica dona — vincule em Frota e estoque antes de gerar a cobrança da entrada (é ela que lastreia os recebíveis)',
+        });
+      }
+    }
   }
 
   // Garante o cadastro do cliente no Asaas (idempotente): reaproveita o id salvo

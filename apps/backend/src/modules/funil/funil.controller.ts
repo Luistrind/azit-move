@@ -8,6 +8,8 @@ import { LeadService } from './lead.service';
 import { SimulacaoService } from './simulacao.service';
 import { PropostaService } from './proposta.service';
 import { FormalizacaoService } from './formalizacao.service';
+import { EntradaPagaForaService } from './entrada-paga-fora.service';
+import { z } from 'zod';
 import { criarLeadSchema, CriarLeadDto } from './dto/lead.dto';
 import {
   criarSimulacaoSchema,
@@ -48,6 +50,7 @@ import { Area, AREAS_CONTRATO } from '../../common/decorators/area.decorator';
 export class FunilController {
   constructor(
     private readonly lead: LeadService,
+    private readonly entradaFora: EntradaPagaForaService,
     private readonly simulacao: SimulacaoService,
     private readonly proposta: PropostaService,
     private readonly formalizacao: FormalizacaoService,
@@ -307,6 +310,39 @@ export class FunilController {
   @HttpCode(200)
   ativar(@Param('id') id: string) {
     return this.formalizacao.ativar(id);
+  }
+
+  // --- Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, Luís 10/12) ---
+  // As compras pagas no Asaas com o CPF do titular que podem ser a entrada.
+  @Get('contratos/:id/entrada-paga-fora')
+  entradaPagaForaCandidatas(@Param('id') id: string) {
+    return this.entradaFora.candidatas(id);
+  }
+
+  // Registra a compra escolhida como entrada → dia zero (mesmo efeito do pagamento).
+  @Post('contratos/:id/entrada-paga-fora')
+  @HttpCode(200)
+  registrarEntradaPagaFora(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(z.object({ compra: z.string().min(1) }))) dto: { compra: string },
+    @CurrentUser() user: UsuarioAutenticado,
+  ) {
+    return this.entradaFora.registrar(id, dto.compra, user.id);
+  }
+
+  // Recebimentos do cartão (cada parcela até o crédito cair) — tela do contrato.
+  @Area(...AREAS_CONTRATO)
+  @Get('contratos/:id/recebimentos-cartao')
+  recebimentosCartao(@Param('id') id: string) {
+    return this.entradaFora.recebimentos(id);
+  }
+
+  // "Conferir no Asaas": relê as parcelas ainda não creditadas (aviso perdido).
+  @Area(...AREAS_CONTRATO)
+  @Post('contratos/:id/recebimentos-cartao/conferir')
+  @HttpCode(200)
+  conferirRecebimentosCartao(@Param('id') id: string) {
+    return this.entradaFora.conferir(id);
   }
 
   // Dev: simula o pagamento da entrada (webhook) → ativa o contrato.

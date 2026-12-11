@@ -42,6 +42,14 @@ export const CONTRATO_STATUS_COLORS: Record<string, StatusColor> = {
 // Antes a ficha imprimia o valor cru ('rescisao'). A cor vive aqui; o rótulo
 // mora em @azit/types (fonte única da tela e do relatório de contratos).
 export { MOTIVO_ENCERRAMENTO_LABEL } from '@azit/types';
+// Parcela da entrada paga no cartão (doc 02 §4-A.3, 10/12) — rótulo em @azit/types.
+export { SITUACAO_RECEBIMENTO_CARTAO_LABEL } from '@azit/types';
+export const SITUACAO_RECEBIMENTO_CARTAO_COLORS: Record<string, StatusColor> = {
+  confirmado: { bg: 'var(--warn-bg)', fg: 'var(--warn-fg)' },
+  creditado: { bg: 'var(--ok-bg)', fg: 'var(--ok-fg)' },
+  estornado: { bg: 'var(--danger-bg)', fg: 'var(--danger-fg)' },
+};
+
 export const MOTIVO_ENCERRAMENTO_COLORS: Record<string, StatusColor> = {
   quitacao: { bg: 'var(--ok-bg)', fg: 'var(--ok-fg)' },
   novacao: { bg: 'var(--violet-bg)', fg: 'var(--violet-fg)' },

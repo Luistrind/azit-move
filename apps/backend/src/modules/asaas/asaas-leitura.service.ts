@@ -170,6 +170,14 @@ export class AsaasLeituraService {
     return pag.data[0] ?? null;
   }
 
+  // TODOS os clientes do Asaas com o CPF/CNPJ (pode haver mais de um cadastro
+  // para a mesma pessoa — cobrança feita à mão no painel cria outro).
+  async listarClientesPorCpfCnpj(cpfCnpj: string): Promise<ClienteAsaas[]> {
+    const doc = cpfCnpj.replace(/\D/g, '');
+    if (this.simulado) return BASE_SIMULADA.clientes.filter((c) => c.cpfCnpj === doc);
+    return this.todasAsPaginas<ClienteAsaas>(`/customers?cpfCnpj=${doc}`);
+  }
+
   async listarAssinaturas(customerId: string): Promise<AssinaturaAsaas[]> {
     if (this.simulado) return BASE_SIMULADA.assinaturas.filter((a) => a.customer === customerId);
     return this.todasAsPaginas<AssinaturaAsaas>(`/subscriptions?customer=${customerId}`);

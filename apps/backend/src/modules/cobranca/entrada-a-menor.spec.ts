@@ -33,7 +33,7 @@ describe('Webhook — o valor recebido e o id do pagamento vão no job das três
   function montar() {
     const fila = () => ({ add: jest.fn().mockResolvedValue({}) });
     const filas = { recebido: fila(), vencido: fila(), acordo: fila(), ativacao: fila() };
-    const prisma = { db: { fatura: { findFirst: jest.fn().mockResolvedValue(null) } } };
+    const prisma = { db: { fatura: { findFirst: jest.fn().mockResolvedValue(null) }, recebimentoCartao: { findUnique: jest.fn().mockResolvedValue(null) } } };
     const controller = new WebhookController(
       { get: () => 'development' } as never,
       { asaas: () => ({ webhookSecret: '' }) } as never,
@@ -85,7 +85,7 @@ describe('Processadores — repassam o que foi recebido a quem efetiva', () => {
 
   it('ativar', async () => {
     const formalizacao = { contratoExiste: jest.fn().mockResolvedValue(true), ativarPacotePorPagamento: jest.fn().mockResolvedValue({ status: 'entrada_a_menor', contratosAtivados: 0 }) };
-    const r = await new AtivacaoProcessor(formalizacao as never, {} as never).process({ name: 'ativar', data: { contratoId: 'c-1', ...dados } } as never);
+    const r = await new AtivacaoProcessor(formalizacao as never, {} as never, {} as never).process({ name: 'ativar', data: { contratoId: 'c-1', ...dados } } as never);
     expect(formalizacao.ativarPacotePorPagamento).toHaveBeenCalledWith('c-1', '2026-11-15', { valorRecebido: 30000, pagamentoId: 'pay_1' });
     expect(r).toMatchObject({ status: 'entrada_a_menor' });
   });

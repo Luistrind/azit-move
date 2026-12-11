@@ -21,6 +21,7 @@ import { ROTULO_SITUACAO_PROPOSTA as LABEL_STATUS } from '../lib/rotulos';
 import { FERRAMENTAS_TESTE } from '../lib/ambiente';
 import { BotaoArea } from '../components/BotaoArea';
 import { AlertaPreparacao } from '../components/AlertaPreparacao';
+import { BotaoEntradaPagaFora } from '../components/EntradaPagaFora';
 import { AreaSistema } from '@azit/types';
 const PAPEL_LABEL: Record<string, string> = {
   comprador_principal: 'Comprador principal', comprador_secundario: 'Comprador secundário', garantidor: 'Garantidor',
@@ -738,15 +739,20 @@ export function PropostaDetalhePage() {
                   {/* Todos assinados → cobrar a entrada (no contrato âncora) */}
                   {pacote.data.todasAssinaturas && pacote.data.ancoraId && (
                     pacote.data.contratos.find((c) => c.ancora)?.status === 'aguardando_assinatura' ? (
-                      <Botao variante="primaria" className="mt-[12px] !h-auto min-h-[36px] !whitespace-normal py-[8px] text-left" disabled={ocupado} onClick={() => run(() => originacaoService.ativar(pacote.data!.ancoraId!))}>
-                        {pacote.data.entradaAVista > 0
-                          ? `Gerar cobrança da entrada (${formatCurrency(pacote.data.entradaAVista)}${pacote.data.entradaParcelada ? ' — 60% à vista' : ''})`
-                          // Doc 02 §4-A.3 (2026-08-16): sem entrada (upgrade/RP), o clique ativa direto.
-                          : 'Ativar contrato (sem entrada — dia zero imediato)'}
-                      </Botao>
+                      <div className="mt-[12px] flex flex-wrap items-center gap-[8px]">
+                        <Botao variante="primaria" className="!h-auto min-h-[36px] !whitespace-normal py-[8px] text-left" disabled={ocupado} onClick={() => run(() => originacaoService.ativar(pacote.data!.ancoraId!))}>
+                          {pacote.data.entradaAVista > 0
+                            ? `Gerar cobrança da entrada (${formatCurrency(pacote.data.entradaAVista)}${pacote.data.entradaParcelada ? ' — 60% à vista' : ''})`
+                            // Doc 02 §4-A.3 (2026-08-16): sem entrada (upgrade/RP), o clique ativa direto.
+                            : 'Ativar contrato (sem entrada — dia zero imediato)'}
+                        </Botao>
+                        {/* Entrada já paga no Asaas por fora (ex.: cartão parcelado) — doc 02 §4-A.3, 10/12. */}
+                        {pacote.data.entradaAVista > 0 && <BotaoEntradaPagaFora contratoId={pacote.data.ancoraId} ocupado={ocupado} onRegistrada={() => void run(async () => undefined)} />}
+                      </div>
                     ) : (
                       <div className="mt-[12px] flex flex-wrap items-center gap-[10px] rounded-[10px] p-[10px] text-[12px] font-semibold" style={{ background: 'var(--warn-bg)', color: 'var(--warn-ink)' }}>
                         <span>Cobrança da entrada emitida ({formatCurrency(pacote.data.entradaAVista)}). O cronograma do pacote nasce quando a entrada for paga.</span>
+                        <BotaoEntradaPagaFora contratoId={pacote.data.ancoraId} ocupado={ocupado} onRegistrada={() => void run(async () => undefined)} />
                         {FERRAMENTAS_TESTE && (
                           <Botao variante="secundaria" tamanho="sm" disabled={ocupado} onClick={() => run(() => originacaoService.simularPagamentoAtivacao(pacote.data!.ancoraId!))}>Simular pagamento (dev)</Botao>
                         )}

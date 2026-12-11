@@ -5,6 +5,7 @@
 export * from './enums/status-parcela';
 export * from './enums/status-fatura';
 export * from './enums/status-contrato-credito';
+export * from './enums/recebimento-cartao';
 export * from './enums/status-contrato-investimento';
 export * from './enums/status-acordo';
 export * from './enums/status-novacao';

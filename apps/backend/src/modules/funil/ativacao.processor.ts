@@ -4,6 +4,7 @@ import { Job } from 'bullmq';
 import { QUEUE_NAMES } from '../queues/queues.module';
 import { FormalizacaoService } from './formalizacao.service';
 import { NotificacaoService } from '../notificacao/notificacao.service';
+import { EntradaPagaForaService } from './entrada-paga-fora.service';
 
 // Processa o webhook PAYMENT_RECEIVED da ENTRADA (externalReference ativacao:<id>):
 // "dia zero" → gera o cronograma, materializa a entrada paga e ativa o pacote de
@@ -14,10 +15,16 @@ export class AtivacaoProcessor extends WorkerHost {
   constructor(
     private readonly formalizacao: FormalizacaoService,
     private readonly notificacao: NotificacaoService,
+    private readonly entradaFora: EntradaPagaForaService,
   ) {
     super();
   }
-  async process(job: Job<{ contratoId: string; paymentDate?: string; valorRecebido?: number; pagamentoId?: string }>) {
+  async process(job: Job<{ contratoId: string; paymentDate?: string; valorRecebido?: number; pagamentoId?: string; evento?: string; data?: string | null }>) {
+    // Parcela de entrada paga no cartão fora do sistema (doc 02 §4-A.3, 10/12):
+    // crédito caiu, estorno ou chargeback — atualiza o recebimento.
+    if (job.name === 'cartao-evento') {
+      return this.entradaFora.eventoDoAsaas(job.data.pagamentoId ?? '', job.data.evento ?? '', job.data.data ?? null);
+    }
     // Entrada VENCIDA sem pagamento (auditoria 15/09, P0-3): alerta a carteira
     // — reemissão/cancelamento são ação manual até a expiração automática do
     // estado entrar (decisão de domínio, Bloco B da auditoria).

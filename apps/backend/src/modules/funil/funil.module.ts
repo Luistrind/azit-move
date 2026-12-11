@@ -14,6 +14,7 @@ import { LeadService } from './lead.service';
 import { SimulacaoService } from './simulacao.service';
 import { PropostaService } from './proposta.service';
 import { FormalizacaoService } from './formalizacao.service';
+import { EntradaPagaForaService } from './entrada-paga-fora.service';
 import { AtivacaoProcessor } from './ativacao.processor';
 import { AssinaturaModule } from '../assinatura/assinatura.module';
 import { FipeModule } from '../fipe/fipe.module';
@@ -37,6 +38,6 @@ import { PropostaStatusModule } from './proposta-status.module';
     BullModule.registerQueue({ name: QUEUE_NAMES.ATIVAR_CONTRATO }),
   ],
   controllers: [FunilController],
-  providers: [LeadService, SimulacaoService, PropostaService, FormalizacaoService, AtivacaoProcessor],
+  providers: [LeadService, SimulacaoService, PropostaService, FormalizacaoService, EntradaPagaForaService, AtivacaoProcessor],
 })
 export class FunilModule {}

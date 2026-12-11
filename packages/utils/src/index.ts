@@ -29,6 +29,7 @@ export * from './fatura-situacao';
 export * from './conta-situacao';
 export * from './fatura-motor';
 export * from './conferencia-asaas';
+export * from './entrada-paga-fora';
 export * from './rescisao';
 export * from './lista-espera';
 export * from './acesso';

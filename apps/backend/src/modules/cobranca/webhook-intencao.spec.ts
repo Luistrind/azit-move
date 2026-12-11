@@ -9,7 +9,7 @@ function montar() {
   const fila = () => ({ add: jest.fn().mockResolvedValue({}) });
   const filas = { recebido: fila(), vencido: fila(), acordo: fila(), ativacao: fila() };
   const intencao = { enfileirarBaixa: jest.fn().mockResolvedValue(undefined), enfileirarIdentificacao: jest.fn().mockResolvedValue(undefined) };
-  const prisma = { db: { fatura: { findFirst: jest.fn().mockResolvedValue(null) } } };
+  const prisma = { db: { fatura: { findFirst: jest.fn().mockResolvedValue(null) }, recebimentoCartao: { findUnique: jest.fn().mockResolvedValue(null) } } };
   const gateway = new GatewayPixAsaas(prisma as never, { simulado: true } as never, {} as never);
   const controller = new WebhookController(
     { get: () => 'development' } as never,
@@ -171,5 +171,29 @@ describe('WebhookController — cobrança de fatura paga por Pix (com pixQrCodeI
     } as never);
     expect(intencao.enfileirarIdentificacao).toHaveBeenCalledTimes(1);
     expect(filas.recebido.add).not.toHaveBeenCalled();
+  });
+});
+
+// Entrada paga no cartão FORA do sistema (doc 02 §4-A.3, Luís 10/12): a cobrança
+// foi feita à mão no Asaas (sem referência) e o operador a ligou ao contrato.
+describe('WebhookController — parcela de entrada paga no cartão', () => {
+  it('crédito de parcela ligada a contrato vai para a fila de ativação como cartao-evento', async () => {
+    const { controller, filas, prisma, intencao } = montar();
+    prisma.db.recebimentoCartao.findUnique.mockResolvedValue({ id: 'rc-1' });
+    const r = await controller.asaas(undefined, {
+      event: 'PAYMENT_RECEIVED',
+      payment: { id: 'pay_2', value: 515.61, billingType: 'CREDIT_CARD', paymentDate: '2026-12-26', creditDate: '2026-12-26' },
+    });
+    expect(r).toEqual({ received: true });
+    expect(filas.ativacao.add).toHaveBeenCalledWith('cartao-evento', { contratoId: '', pagamentoId: 'pay_2', evento: 'PAYMENT_RECEIVED', data: '2026-12-26' });
+    expect(filas.recebido.add).not.toHaveBeenCalled();
+    expect(intencao.enfileirarIdentificacao).not.toHaveBeenCalled();
+  });
+
+  it('cobrança sem referência que não é de nenhum contrato segue ignorada', async () => {
+    const { controller, filas } = montar();
+    const r = await controller.asaas(undefined, { event: 'PAYMENT_RECEIVED', payment: { id: 'pay_x', value: 10, billingType: 'CREDIT_CARD' } });
+    expect(r).toEqual({ received: true, ignored: true });
+    for (const f of Object.values(filas)) expect(f.add).not.toHaveBeenCalled();
   });
 });

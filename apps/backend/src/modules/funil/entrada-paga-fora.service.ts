@@ -1,0 +1,335 @@
+import { Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { Prisma, SituacaoRecebimentoCartao } from '@prisma/client';
+import {
+  agruparComprasAsaas,
+  avaliarEntradaPagaFora,
+  centavosParaReaisString,
+  cobrancaAsaasPaga,
+  CompraAsaas,
+  dataCalendarioUTC,
+  dataHojeBrasil,
+  entradaAVista,
+  inicioDiaUTC,
+  PagamentoAsaasDaEntrada,
+  situacaoParcelaCartao,
+} from '@azit/utils';
+import { PrismaService } from '../../database/prisma.service';
+import { AsaasService } from '../asaas/asaas.service';
+import { AsaasLeituraService } from '../asaas/asaas-leitura.service';
+import { NotificacaoService } from '../notificacao/notificacao.service';
+import { FormalizacaoService } from './formalizacao.service';
+
+// ============================================================
+// Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, decisão Luís
+// 10/12/2026 — caso Wanderson, contrato 2026120004).
+//
+// O cliente pagou a entrada no Asaas por uma cobrança feita à mão (ex.: cartão
+// em 4×). Em vez de gerar outra cobrança, o operador escolhe essa COMPRA entre
+// as cobranças pagas do CPF do titular. O efeito é o mesmo do pagamento da
+// cobrança da entrada (dia zero, cronograma, lançamento pelo valor da entrada,
+// com a data do pagamento no Asaas). Cada parcela vira um RECEBIMENTO DE CARTÃO,
+// acompanhado até o crédito cair (a Azit não antecipa): o aviso de crédito do
+// Asaas marca creditada; estorno/chargeback marca estornada e avisa a Carteira.
+// As regras (agrupar, valer como entrada) moram em @azit/utils (Regra 16).
+// ============================================================
+
+const cent = (v: Prisma.Decimal | null | undefined) => Math.round(Number(v?.toString() ?? '0') * 100);
+const SITUACAO_DB: Record<string, SituacaoRecebimentoCartao> = { confirmado: 'CONFIRMADO', creditado: 'CREDITADO', estornado: 'ESTORNADO' };
+
+export interface CompraCandidata extends CompraAsaas {
+  valida: boolean;
+  motivo: string | null;
+  acrescimo: number;
+}
+
+@Injectable()
+export class EntradaPagaForaService {
+  private readonly logger = new Logger(EntradaPagaForaService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly asaas: AsaasService,
+    private readonly leitura: AsaasLeituraService,
+    private readonly formalizacao: FormalizacaoService,
+    private readonly notificacao: NotificacaoService,
+  ) {}
+
+  // Contrato apto a receber a entrada: o mesmo portão de "gerar cobrança da
+  // entrada" e, além disso, entrada ainda não paga e maior que zero.
+  private async contratoAguardandoEntrada(contratoId: string) {
+    const contrato = await this.prisma.db.contratoCredito.findFirst({
+      where: { id: contratoId, deletedAt: null },
+      select: {
+        id: true, numero: true, status: true, propostaPacoteId: true, ativoId: true,
+        assinaturaTitularEm: true, assinaturaAzitEm: true,
+        valorEntrada: true, entradaParcelada: true, entradaPagaEm: true, entradaCobrancaAsaasId: true,
+        conta: { select: { titular: { select: { cpfCnpj: true, nome: true } } } },
+      },
+    });
+    if (!contrato) throw new NotFoundException({ erro: 'nao_encontrado', mensagem: 'Contrato não encontrado' });
+    if (contrato.entradaPagaEm) {
+      throw new UnprocessableEntityException({ erro: 'entrada_ja_paga', mensagem: 'A entrada deste contrato já está paga.' });
+    }
+    const entradaCobrada = entradaAVista(cent(contrato.valorEntrada), contrato.entradaParcelada);
+    if (entradaCobrada <= 0) {
+      throw new UnprocessableEntityException({ erro: 'sem_entrada', mensagem: 'Este contrato não tem entrada a pagar.' });
+    }
+    await this.formalizacao.validarProntoParaEntrada(contrato);
+    return { ...contrato, entradaCobrada };
+  }
+
+  // Cobranças do Asaas de TODOS os cadastros com o CPF do titular.
+  private async pagamentosDoCpf(cpfCnpj: string): Promise<PagamentoAsaasDaEntrada[]> {
+    const clientes = await this.leitura.listarClientesPorCpfCnpj(cpfCnpj);
+    const todas: PagamentoAsaasDaEntrada[] = [];
+    for (const c of clientes) {
+      if (c.deleted) continue;
+      todas.push(...((await this.leitura.listarCobrancas(c.id)) as unknown as PagamentoAsaasDaEntrada[]));
+    }
+    return todas;
+  }
+
+  // Ids do Asaas que já pertencem a alguma coisa no sistema — a compra que
+  // toca qualquer um deles não é oferecida (doc 02 §4-A.3, item 2).
+  private async idsJaUsados(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const db = this.prisma.db;
+    const em = { in: ids };
+    const listas = await Promise.all([
+      db.fatura.findMany({ where: { asaasChargeId: em }, select: { asaasChargeId: true } }).then((r) => r.map((x) => x.asaasChargeId)),
+      db.lancamentoConta.findMany({ where: { asaasChargeId: em }, select: { asaasChargeId: true } }).then((r) => r.map((x) => x.asaasChargeId)),
+      db.contratoCredito.findMany({ where: { entradaCobrancaAsaasId: em }, select: { entradaCobrancaAsaasId: true } }).then((r) => r.map((x) => x.entradaCobrancaAsaasId)),
+      db.acordo.findMany({ where: { asaasChargeIdEntrada: em }, select: { asaasChargeIdEntrada: true } }).then((r) => r.map((x) => x.asaasChargeIdEntrada)),
+      db.novacao.findMany({ where: { asaasChargeIdRecebimento: em }, select: { asaasChargeIdRecebimento: true } }).then((r) => r.map((x) => x.asaasChargeIdRecebimento)),
+      db.rescisaoContrato.findMany({ where: { cobrancaChargeId: em }, select: { cobrancaChargeId: true } }).then((r) => r.map((x) => x.cobrancaChargeId)),
+      db.cobrancaLegada.findMany({ where: { asaasPaymentId: em }, select: { asaasPaymentId: true } }).then((r) => r.map((x) => x.asaasPaymentId)),
+      db.pagamentoFatura.findMany({ where: { gatewayPaymentId: em }, select: { gatewayPaymentId: true } }).then((r) => r.map((x) => x.gatewayPaymentId)),
+      db.recebimentoCartao.findMany({ where: { asaasPaymentId: em }, select: { asaasPaymentId: true } }).then((r) => r.map((x) => x.asaasPaymentId)),
+    ]);
+    return new Set(listas.flat().filter((x): x is string => !!x));
+  }
+
+  private async comprasDoContrato(contrato: { conta: { titular: { cpfCnpj: string } }; entradaCobrada: number }): Promise<CompraCandidata[]> {
+    const pagamentos = await this.pagamentosDoCpf(contrato.conta.titular.cpfCnpj);
+    const usados = await this.idsJaUsados(pagamentos.map((p) => p.id));
+    return agruparComprasAsaas(pagamentos, usados).map((c) => ({ ...c, ...avaliarEntradaPagaFora(c, contrato.entradaCobrada) }));
+  }
+
+  // GET — as compras pagas do CPF que podem ser a entrada, já avaliadas.
+  async candidatas(contratoId: string) {
+    const contrato = await this.contratoAguardandoEntrada(contratoId);
+    const compras = await this.comprasDoContrato(contrato);
+    return {
+      contratoId: contrato.id,
+      numero: contrato.numero,
+      titular: contrato.conta.titular.nome,
+      entradaCobrada: contrato.entradaCobrada,
+      ambienteAsaas: this.leitura.ambiente,
+      compras,
+    };
+  }
+
+  // POST — registra a compra escolhida como a entrada do contrato e ativa.
+  async registrar(contratoId: string, chave: string, usuarioId: string) {
+    const contrato = await this.contratoAguardandoEntrada(contratoId);
+    const compra = (await this.comprasDoContrato(contrato)).find((c) => c.chave === chave);
+    if (!compra) {
+      throw new UnprocessableEntityException({
+        erro: 'compra_nao_encontrada',
+        mensagem: 'Essa compra não está entre as cobranças pagas do CPF do titular no Asaas (ou já está ligada a outra coisa no sistema).',
+      });
+    }
+    if (!compra.valida) throw new UnprocessableEntityException({ erro: 'compra_nao_vale', mensagem: compra.motivo ?? 'Essa compra não vale como entrada.' });
+
+    // A cobrança da entrada que o SISTEMA emitiu e segue em aberto sai do Asaas
+    // (o cliente não paga duas vezes). Se ela já foi paga, para tudo: são dois
+    // pagamentos e a Carteira decide.
+    const cobrancaAntiga = contrato.entradaCobrancaAsaasId;
+    if (cobrancaAntiga) {
+      const lida = await this.leitura.lerCobranca(cobrancaAntiga);
+      if (lida && !lida.deleted && cobrancaAsaasPaga(lida.status)) {
+        throw new UnprocessableEntityException({
+          erro: 'cobranca_do_sistema_paga',
+          mensagem: 'A cobrança da entrada gerada pelo sistema também foi paga — são dois pagamentos. Trate com a Carteira antes de registrar.',
+        });
+      }
+      if (lida && !lida.deleted && !(await this.asaas.removerCobranca(cobrancaAntiga))) {
+        throw new UnprocessableEntityException({
+          erro: 'cobranca_nao_removida',
+          mensagem: 'Não consegui remover no Asaas a cobrança da entrada que o sistema tinha gerado. Tente de novo em instantes.',
+        });
+      }
+    }
+
+    const primeira = compra.parcelas[0];
+    await this.prisma.db.$transaction(async (tx) => {
+      for (const p of compra.parcelas) {
+        await tx.recebimentoCartao.create({
+          data: {
+            contratoId: contrato.id,
+            asaasPaymentId: p.pagamentoId,
+            asaasParcelamentoId: compra.parcelamento ? compra.chave : null,
+            parcela: p.numero,
+            totalParcelas: compra.parcelas.length,
+            forma: compra.forma,
+            valor: centavosParaReaisString(p.valor),
+            valorLiquido: p.valorLiquido === null ? null : centavosParaReaisString(p.valorLiquido),
+            previsaoCredito: p.previsaoCredito ? inicioDiaUTC(p.previsaoCredito) : null,
+            situacao: SITUACAO_DB[p.situacao],
+            creditadoEm: p.creditadoEm ? inicioDiaUTC(p.creditadoEm) : null,
+            descricaoAsaas: compra.descricao,
+            registradoPor: usuarioId,
+          },
+        });
+      }
+      // A entrada passa a apontar para a compra: o lançamento ENTRADA_CONTRATO
+      // do dia zero leva este id (rastreio até o Asaas).
+      await tx.contratoCredito.update({ where: { id: contrato.id }, data: { entradaCobrancaAsaasId: primeira.pagamentoId } });
+      await tx.logAuditoria.create({
+        data: {
+          usuarioId,
+          acao: 'entrada_paga_fora_registrada',
+          entidade: 'contrato_credito',
+          entidadeId: contrato.id,
+          antes: { entradaCobrancaAsaasId: cobrancaAntiga },
+          depois: {
+            compra: compra.chave,
+            forma: compra.forma,
+            descricao: compra.descricao,
+            pagoEm: compra.pagoEm,
+            totalPago: compra.total,
+            entradaCobrada: contrato.entradaCobrada,
+            acrescimoCartao: compra.acrescimo,
+            parcelas: compra.parcelas.map((p) => ({ id: p.pagamentoId, numero: p.numero, valor: p.valor, status: p.statusAsaas })),
+          },
+        },
+      });
+    });
+
+    // Dia zero pelo MESMO caminho do pagamento da cobrança da entrada.
+    let r: Awaited<ReturnType<FormalizacaoService['ativarPacotePorPagamento']>>;
+    try {
+      r = await this.formalizacao.ativarPacotePorPagamento(contrato.id, compra.pagoEm ?? dataHojeBrasil(), {
+        valorRecebido: compra.total,
+        pagamentoId: primeira.pagamentoId,
+      });
+    } catch (e) {
+      await this.desfazerRegistro(contrato.id, compra);
+      throw e;
+    }
+    if (r.status !== 'ativo') {
+      await this.desfazerRegistro(contrato.id, compra);
+      throw new UnprocessableEntityException({ erro: 'nao_ativado', mensagem: `O contrato não foi ativado (${r.status}).` });
+    }
+    this.logger.log(`Entrada paga fora registrada — contrato ${contrato.numero}, compra ${compra.chave} (${compra.parcelas.length} parcela(s))`);
+    return { ...r, compra: compra.chave, totalPago: compra.total, acrescimo: compra.acrescimo, parcelas: compra.parcelas.length };
+  }
+
+  // Ativação falhou depois de gravar: a compra volta a ficar livre para nova
+  // tentativa (a cobrança do sistema, se havia, já saiu do Asaas — gera-se outra).
+  private async desfazerRegistro(contratoId: string, compra: CompraAsaas) {
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.recebimentoCartao.deleteMany({ where: { contratoId, asaasPaymentId: { in: compra.parcelas.map((p) => p.pagamentoId) } } });
+      await tx.contratoCredito.update({ where: { id: contratoId }, data: { entradaCobrancaAsaasId: null } });
+    });
+  }
+
+  // Recebimentos de cartão do contrato, com o resumo para a tela.
+  async recebimentos(contratoId: string) {
+    const lista = await this.prisma.db.recebimentoCartao.findMany({
+      where: { contratoId },
+      orderBy: [{ parcela: 'asc' }],
+    });
+    const iso = (d: Date | null) => (d ? dataCalendarioUTC(d) : null);
+    const parcelas = lista.map((r) => ({
+      id: r.id,
+      pagamentoId: r.asaasPaymentId,
+      parcela: r.parcela,
+      totalParcelas: r.totalParcelas,
+      forma: r.forma,
+      valor: cent(r.valor),
+      valorLiquido: r.valorLiquido === null ? null : cent(r.valorLiquido),
+      previsaoCredito: iso(r.previsaoCredito),
+      situacao: r.situacao.toLowerCase(),
+      creditadoEm: iso(r.creditadoEm),
+      estornadoEm: iso(r.estornadoEm),
+      descricao: r.descricaoAsaas,
+    }));
+    const pendentes = parcelas.filter((p) => p.situacao === 'confirmado');
+    const proxima = pendentes.map((p) => p.previsaoCredito).filter((d): d is string => !!d).sort()[0] ?? null;
+    return {
+      parcelas,
+      resumo: parcelas.length === 0 ? null : {
+        total: parcelas.reduce((s, p) => s + p.valor, 0),
+        totalLiquido: parcelas.every((p) => p.valorLiquido !== null) ? parcelas.reduce((s, p) => s + (p.valorLiquido ?? 0), 0) : null,
+        creditadas: parcelas.filter((p) => p.situacao === 'creditado').length,
+        estornadas: parcelas.filter((p) => p.situacao === 'estornado').length,
+        totalParcelas: parcelas.length,
+        proximaPrevisao: proxima,
+        aCreditar: pendentes.reduce((s, p) => s + (p.valorLiquido ?? p.valor), 0),
+      },
+    };
+  }
+
+  // "Conferir no Asaas": relê cada parcela ainda não creditada (aviso perdido).
+  async conferir(contratoId: string) {
+    const lista = await this.prisma.db.recebimentoCartao.findMany({ where: { contratoId, situacao: 'CONFIRMADO' } });
+    let mudaram = 0;
+    for (const r of lista) {
+      const lida = await this.leitura.lerCobranca(r.asaasPaymentId);
+      if (!lida) continue;
+      const p = lida as unknown as PagamentoAsaasDaEntrada;
+      const nova = situacaoParcelaCartao(p.status);
+      const data = (p.creditDate ?? p.paymentDate ?? null)?.slice(0, 10) ?? null;
+      if (await this.aplicarSituacao(r.id, nova, data, cent(r.valor), p)) mudaram += 1;
+    }
+    return { ...(await this.recebimentos(contratoId)), conferidas: lista.length, mudaram };
+  }
+
+  // Aviso do Asaas sobre uma parcela (fila, Regra 4): crédito, estorno ou chargeback.
+  async eventoDoAsaas(pagamentoId: string, evento: string, data: string | null) {
+    const r = await this.prisma.db.recebimentoCartao.findUnique({ where: { asaasPaymentId: pagamentoId } });
+    if (!r) return { resultado: 'desconhecido' };
+    let nova: 'creditado' | 'estornado' | null = null;
+    if (evento === 'PAYMENT_RECEIVED') nova = 'creditado';
+    else if (/REFUND|CHARGEBACK/.test(evento)) nova = 'estornado';
+    if (!nova) return { resultado: 'ignorado' };
+    const mudou = await this.aplicarSituacao(r.id, nova, data, cent(r.valor));
+    return { resultado: mudou ? nova : 'sem_mudanca' };
+  }
+
+  private async aplicarSituacao(id: string, nova: 'confirmado' | 'creditado' | 'estornado', data: string | null, valor: number, lida?: PagamentoAsaasDaEntrada) {
+    const r = await this.prisma.db.recebimentoCartao.findUnique({ where: { id }, include: { contrato: { select: { id: true, numero: true } } } });
+    if (!r) return false;
+    const alvo = SITUACAO_DB[nova];
+    const extras = {
+      ...(lida?.netValue != null ? { valorLiquido: centavosParaReaisString(Math.round(lida.netValue * 100)) } : {}),
+      ...(lida?.estimatedCreditDate || lida?.creditDate ? { previsaoCredito: inicioDiaUTC((lida.creditDate ?? lida.estimatedCreditDate)!) } : {}),
+    };
+    if (r.situacao === alvo) {
+      if (Object.keys(extras).length) await this.prisma.db.recebimentoCartao.update({ where: { id }, data: extras });
+      return false;
+    }
+    if (r.situacao === 'ESTORNADO') return false; // estorno é final: não volta sozinho
+    const dia = data ? inicioDiaUTC(data) : inicioDiaUTC(dataHojeBrasil());
+    await this.prisma.db.recebimentoCartao.update({
+      where: { id },
+      data: {
+        ...extras,
+        situacao: alvo,
+        ...(alvo === 'CREDITADO' ? { creditadoEm: dia } : {}),
+        ...(alvo === 'ESTORNADO' ? { estornadoEm: dia } : {}),
+      },
+    });
+    if (alvo === 'ESTORNADO') {
+      await this.notificacao.emitir({
+        titulo: `Estorno na entrada paga no cartão — contrato ${r.contrato.numero}`,
+        corpo: `A parcela ${r.parcela}/${r.totalParcelas} (R$ ${centavosParaReaisString(valor)}) foi estornada ou contestada no Asaas. O contrato segue ativo; trate com o cliente.`,
+        rota: `/contratos/${r.contrato.id}`,
+        tipo: 'FALHA',
+        area: 'CARTEIRA_COBRANCA',
+      });
+    }
+    return true;
+  }
+}

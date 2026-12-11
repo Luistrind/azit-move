@@ -130,7 +130,43 @@ export const contratoService = {
   },
   // Bloco B (15/09): cancela contrato não efetivado (aguardando assinatura/
   // entrada) — libera o veículo; a proposta volta a ser reformalizável.
+  // Recebimentos da entrada paga no cartão fora do sistema (doc 02 §4-A.3, 10/12).
+  async recebimentosCartao(id: string): Promise<RecebimentosCartao> {
+    const { data } = await api.get(`/api/v1/contratos/${id}/recebimentos-cartao`);
+    return data;
+  },
+  async conferirRecebimentosCartao(id: string): Promise<RecebimentosCartao & { conferidas: number; mudaram: number }> {
+    const { data } = await api.post(`/api/v1/contratos/${id}/recebimentos-cartao/conferir`, {});
+    return data;
+  },
   async cancelarNaoEfetivado(id: string, motivo?: string): Promise<void> {
     await api.post(`/api/v1/contratos/${id}/cancelar`, { motivo });
   },
 };
+
+export interface RecebimentoCartaoParcela {
+  id: string;
+  pagamentoId: string;
+  parcela: number;
+  totalParcelas: number;
+  forma: string | null;
+  valor: number; // centavos cobrados do cliente
+  valorLiquido: number | null; // centavos que a Azit recebe
+  previsaoCredito: string | null;
+  situacao: string; // confirmado | creditado | estornado
+  creditadoEm: string | null;
+  estornadoEm: string | null;
+  descricao: string | null;
+}
+export interface RecebimentosCartao {
+  parcelas: RecebimentoCartaoParcela[];
+  resumo: null | {
+    total: number;
+    totalLiquido: number | null;
+    creditadas: number;
+    estornadas: number;
+    totalParcelas: number;
+    proximaPrevisao: string | null;
+    aCreditar: number;
+  };
+}

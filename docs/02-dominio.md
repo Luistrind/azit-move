@@ -299,6 +299,36 @@ Uma opção concreta apresentada na simulação. **Três origens**:
 > recebe notificação de **FALHA** para tratar à mão (complemento ou devolução). O Pix do Asaas
 > não aceita valor diferente do cobrado; a regra fica explícita para qualquer gateway ou meio.
 
+> **Entrada paga FORA da cobrança do sistema — cartão parcelado no Asaas (decisão 2026-12-10,
+> Luís; caso Wanderson, contrato 2026120004).** O cliente às vezes paga a entrada antes da
+> formalização, numa cobrança feita à mão no Asaas (ex.: link de cartão em 4×), inclusive para
+> outro carro que depois foi trocado. Gerar a cobrança da entrada faria o cliente pagar duas
+> vezes. Regra:
+> 1. **Onde:** na conclusão da proposta, com o pacote assinado e a entrada ainda não paga, o
+>    operador usa **"Entrada já paga no Asaas"** em vez de gerar a cobrança.
+> 2. **O que aparece:** as cobranças **pagas** no Asaas dos clientes com o **CPF do titular**
+>    que ainda não estão ligadas a nada no sistema (fatura, entrada, lançamento, acordo,
+>    novação, rescisão, legado, outro recebimento de cartão). Parcelamento aparece como **uma
+>    compra** com as N parcelas. Nunca cobrança de outro CPF.
+> 3. **Vale como entrada** se todas as parcelas da compra estão pagas no Asaas — no cartão,
+>    *confirmada* (autorizada) já é paga, mesmo com o crédito caindo mês a mês — e o **total é
+>    maior ou igual à entrada cobrada** (a regra da entrada inteira, acima). Abaixo: recusado.
+> 4. **O excedente é acréscimo do cartão** (juros do parcelamento cobrados do cliente pelo
+>    Asaas): **não vira crédito do cliente**, fica só registrado. A entrada do contrato continua
+>    com o valor do contrato.
+> 5. **Efeito:** o mesmo do pagamento da cobrança da entrada — dia zero, cronograma, ativação
+>    do pacote e `LancamentoConta` ENTRADA_CONTRATO pelo valor da entrada, **com a data do
+>    pagamento no Asaas**. Se o sistema já tinha emitido a cobrança da entrada e ela segue em
+>    aberto, ela é **removida no Asaas** (o cliente não paga duas vezes).
+> 6. **Conciliação no tempo (a Azit não antecipa):** cada parcela vira um **recebimento de
+>    cartão** do contrato, com valor cobrado, valor líquido (descontada a taxa do Asaas) e
+>    previsão de crédito. O aviso de crédito do Asaas (PAYMENT_RECEIVED) daquela cobrança marca a
+>    parcela **creditada**; estorno ou chargeback marca **estornada** e avisa a Carteira (o
+>    contrato não é desfeito sozinho — tratamento manual, padrão provisório da Regra 12).
+>    "Conferir no Asaas" relê as parcelas, para o caso de aviso perdido. A tela do contrato mostra
+>    "Entrada paga no cartão em N× — X de N creditadas — próxima em …".
+> 7. **Auditoria:** quem registrou, quando, a compra do Asaas, o valor pago e o acréscimo.
+
 ### 4-A.4 Proposta
 
 A oferta escolhida formalizada como pedido de crédito. É o que **persiste** e tem **máquina de estados própria** (distinta da do ContratoCredito). A proposta aprovada **gera** o ContratoCredito.

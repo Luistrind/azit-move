@@ -112,6 +112,21 @@ export class WebhookController {
     // campo também em cobrança comum paga por Pix. A identificação pelo id do Pix
     // é só para dinheiro que chegou SEM referência nenhuma (QR estático do Pix sob
     // demanda). Antes, o id do QR vinha primeiro e a fatura nunca era baixada.
+    // Parcela de entrada paga no CARTÃO fora do sistema (doc 02 §4-A.3, 10/12):
+    // a cobrança foi feita à mão no Asaas (sem referência nossa) e o operador a
+    // ligou ao contrato. Crédito, estorno e chargeback vão para a fila.
+    if (pg?.id && !ref) {
+      const cartao = await this.prisma.db.recebimentoCartao.findUnique({ where: { asaasPaymentId: pg.id }, select: { id: true } });
+      if (cartao) {
+        await this.filaAtivacao.add('cartao-evento', {
+          contratoId: '',
+          pagamentoId: pg.id,
+          evento: dto.event,
+          data: pg.creditDate ?? pg.paymentDate ?? null,
+        });
+        return { received: true };
+      }
+    }
     if (eventoPix?.gatewayId && !ref) {
       if (eventoPix.pago) await identificar(eventoPix);
       return { received: true };

@@ -21,6 +21,7 @@ import { BlocoRescisao, ModalRescisao } from '../components/RescisaoContrato';
 import { CustosRecuperacao } from '../components/CustosRecuperacao';
 import { BlocoDossies, ModalDossie } from '../components/DossieContrato';
 import { BlocoProtesto } from '../components/ProtestoContrato';
+import { BlocoRecebimentosCartao } from '../components/EntradaPagaFora';
 import { usePodeRole, ROLE_OPERACAO, ROLE_REAJUSTE, ROLE_RESCISAO, mensagemErro, useIrParaArea } from '../lib/permissoes';
 import { reaisParaCentavos, numeroBR } from '../lib/valor';
 import { Metrica } from '../components/Metrica';
@@ -445,6 +446,10 @@ export function ContratoDetalhePage() {
           <CustosRecuperacao contratoId={c.id} />
         </Bloco>
       )}
+
+      {/* Entrada paga no cartão fora do sistema (doc 02 §4-A.3, 10/12): cada
+          parcela até o crédito cair na conta. Só aparece se houver. */}
+      {c && <BlocoRecebimentosCartao contratoId={c.id} />}
 
       {/* Dossiês gerados para cobrança judicial (doc 02 §30). */}
       {c && podeDossie && <BlocoDossies contratoId={c.id} />}

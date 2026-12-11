@@ -34,6 +34,10 @@ A originação acontece **dentro do sistema**, operada pelo operador em telas �
 | `POST` | `/api/v1/propostas/:id/parecer` | Registra o parecer da análise (aprovado/ressalva/reprovado) |
 | `POST` | `/api/v1/propostas/:id/formalizar` | Congela snapshot, gera contrato, cria ContratoCredito em Aguardando assinatura |
 | `POST` | `/api/v1/contratos/:id/ativar` | Gera a primeira fatura (entrada) como cobrança avulsa no Asaas |
+| `GET` | `/api/v1/contratos/:id/entrada-paga-fora` | Compras pagas no Asaas com o CPF do titular, ainda livres, avaliadas como entrada (doc 02 §4-A.3) |
+| `POST` | `/api/v1/contratos/:id/entrada-paga-fora` | Registra a compra escolhida como entrada e ativa o contrato (dia zero) |
+| `GET` | `/api/v1/contratos/:id/recebimentos-cartao` | Parcelas do cartão da entrada paga fora, com o resumo dos créditos |
+| `POST` | `/api/v1/contratos/:id/recebimentos-cartao/conferir` | Relê no Asaas as parcelas ainda não creditadas |
 
 > **Reconciliação por CPF (Lead → Titular):** ao criar lead ou avançar proposta, o sistema verifica se já existe Titular com o CPF. Se sim, reaproveita; se não, na promoção cria o Titular. Leads são leves e podem duplicar; o Titular é único por CPF.
 
@@ -215,6 +219,27 @@ A ativação é disparada pelo **pagamento da primeira cobrança da entrada**. S
 4. A confirmação dispara: **ativa o ContratoCredito** (→ Ativo) + **cadastra o cliente no Asaas** (cliente pleno, agora) + registra o pagamento no espelho do titular.
 
 > A entrada é a **primeira Fatura** do contrato (não uma cobrança à parte). Intermediárias (até 40%) entram como itens das faturas seguintes. No Asaas, só essa primeira é avulsa; as demais são cobradas com o cliente já cadastrado.
+
+### Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, 10/12/2026)
+
+Para a entrada que o cliente já pagou no Asaas por uma cobrança feita à mão (ex.: cartão em 4×).
+Mesmo portão do `ativar` (assinaturas do pacote, status, estrutura jurídica) e entrada ainda não paga.
+
+- `GET .../entrada-paga-fora` → `{ contratoId, numero, titular, entradaCobrada, ambienteAsaas, compras[] }`.
+  Cada compra: `{ chave, parcelamento, forma, descricao, linkFatura, pagoEm, total, parcelas[], valida, motivo, acrescimo }`
+  (valores em centavos). Uma compra é o parcelamento inteiro (`chave` = id do parcelamento) ou a cobrança avulsa
+  (`chave` = id do pagamento). Só entram cobranças com algo pago e cujos ids não estão ligados a nada no sistema
+  (faturas, lançamentos, entradas, acordos, novações, rescisões, legado, pagamentos de fatura, recebimentos de cartão).
+- `POST .../entrada-paga-fora` `{ compra: <chave> }` → resultado da ativação + `{ compra, totalPago, acrescimo, parcelas }`.
+  Vale se todas as parcelas estão pagas/confirmadas e o total cobre a entrada; o excesso é acréscimo do cartão (só registro).
+  A cobrança da entrada que o sistema tinha emitido e segue em aberto é removida do Asaas; se ela também foi paga, 422
+  `cobranca_do_sistema_paga`. Cria um `RecebimentoCartao` por parcela, aponta `entradaCobrancaAsaasId` para a 1ª e
+  chama `ativarPacotePorPagamento` com a data do pagamento no Asaas. Se a ativação não acontece, o registro é desfeito.
+  Auditoria `entrada_paga_fora_registrada`.
+- `GET .../recebimentos-cartao` → `{ parcelas[], resumo | null }`; situação `confirmado` (a creditar) | `creditado` | `estornado`.
+- `POST .../recebimentos-cartao/conferir` → mesmo formato + `{ conferidas, mudaram }`.
+- **Webhook:** cobrança sem `externalReference` cujo id é de um recebimento de cartão vai para a fila de ativação
+  (job `cartao-evento`): `PAYMENT_RECEIVED` → creditada; `*REFUND*`/`*CHARGEBACK*` → estornada + aviso FALHA à Carteira.
 
 ---
 

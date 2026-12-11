@@ -430,8 +430,51 @@ export const originacaoService = {
     const { data } = await api.post(`/api/v1/contratos/${contratoId}/ativar`, {});
     return data;
   },
+  // Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, 10/12): as compras
+  // pagas no Asaas com o CPF do titular e o registro da escolhida como entrada.
+  async entradaPagaForaCandidatas(contratoId: string): Promise<CandidatasEntradaPagaFora> {
+    const { data } = await api.get(`/api/v1/contratos/${contratoId}/entrada-paga-fora`);
+    return data;
+  },
+  async registrarEntradaPagaFora(contratoId: string, compra: string): Promise<{ status: string; totalPago: number; acrescimo: number; parcelas: number }> {
+    const { data } = await api.post(`/api/v1/contratos/${contratoId}/entrada-paga-fora`, { compra });
+    return data;
+  },
   async simularPagamentoAtivacao(contratoId: string): Promise<{ status: string }> {
     const { data } = await api.post(`/api/v1/dev/simular-pagamento-ativacao/${contratoId}`, {});
     return data;
   },
 };
+
+export interface ParcelaCompraAsaas {
+  pagamentoId: string;
+  numero: number;
+  valor: number; // centavos
+  valorLiquido: number | null;
+  vencimento: string;
+  previsaoCredito: string | null;
+  creditadoEm: string | null;
+  situacao: 'confirmado' | 'creditado' | 'estornado';
+  statusAsaas: string;
+}
+export interface CompraAsaasCandidata {
+  chave: string;
+  parcelamento: boolean;
+  forma: string | null;
+  descricao: string | null;
+  linkFatura: string | null;
+  pagoEm: string | null;
+  total: number;
+  parcelas: ParcelaCompraAsaas[];
+  valida: boolean;
+  motivo: string | null;
+  acrescimo: number;
+}
+export interface CandidatasEntradaPagaFora {
+  contratoId: string;
+  numero: string;
+  titular: string;
+  entradaCobrada: number;
+  ambienteAsaas: string;
+  compras: CompraAsaasCandidata[];
+}

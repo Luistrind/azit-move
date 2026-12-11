@@ -1249,6 +1249,7 @@ model ContratoCredito {
   dossies           DossieContrato[] // dossiê para judicialização (doc 02 §30)
   notificacoesExtrajudiciais NotificacaoExtrajudicial[] // doc 02 §35.1
   protestos         Protesto[] // protesto na CENPROT (doc 02 §35)
+  recebimentosCartao RecebimentoCartao[] // entrada paga no cartão fora do sistema (doc 02 §4-A.3, 10/12)
   vinculosPapel     VinculoPapel[]
   lancamentos       LancamentoConta[]
   propostaOrigem    Proposta?        @relation("PropostaContrato")
@@ -3386,4 +3387,42 @@ model Protesto {
   @@index([situacao])
   @@index([demonstrativoDocToken])
   @@map("protestos")
+}
+
+// Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, decisão Luís
+// 10/12/2026 — caso Wanderson): cada parcela da compra no Asaas (cartão em N×)
+// vira um recebimento do contrato, acompanhado até o crédito cair na conta
+// (a Azit não antecipa). A dívida do cliente já está quitada no registro; aqui
+// se concilia o CAIXA. O aviso PAYMENT_RECEIVED da cobrança marca CREDITADO.
+enum SituacaoRecebimentoCartao {
+  CONFIRMADO // paga no Asaas, crédito por cair
+  CREDITADO // dinheiro na conta da Azit
+  ESTORNADO // estorno ou chargeback — a Carteira é avisada
+}
+
+model RecebimentoCartao {
+  id                  String                    @id @default(cuid())
+  contratoId          String
+  asaasPaymentId      String                    @unique
+  asaasParcelamentoId String? // installment do Asaas; null = cobrança avulsa
+  parcela             Int
+  totalParcelas       Int
+  forma               String? // CREDIT_CARD | PIX | BOLETO … (billingType do Asaas)
+  valor               Decimal                   @db.Decimal(12, 2) // cobrado do cliente
+  valorLiquido        Decimal?                  @db.Decimal(12, 2) // o que a Azit recebe (netValue)
+  previsaoCredito     DateTime? // dia-calendário (meia-noite UTC)
+  situacao            SituacaoRecebimentoCartao @default(CONFIRMADO)
+  creditadoEm         DateTime? // dia-calendário do crédito
+  estornadoEm         DateTime?
+  descricaoAsaas      String?
+  registradoPor       String?
+
+  contrato ContratoCredito @relation(fields: [contratoId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([contratoId])
+  @@index([situacao])
+  @@map("recebimentos_cartao")
 }
