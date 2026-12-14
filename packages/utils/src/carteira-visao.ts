@@ -312,6 +312,63 @@ export function agregarVisaoCarteira(faturas: FaturaVisao[], hoje: string, caixa
   };
 }
 
+// Um pagamento registrado numa fatura (Fatura Azit, §32): dia, valor aplicado a
+// ela e quanto disso a cascata pôs em encargo (multa/atualização).
+export interface PagamentoFaturaVisao {
+  data: string; // YYYY-MM-DD
+  valor: number; // centavos aplicados à fatura
+  encargos: number; // centavos alocados em multa/atualização
+}
+
+// Itens rateados para somar `alvo` (proporção de `total`), o último ajusta o
+// arredondamento. alvo = total devolve os itens como estão.
+function ratearItens(itens: ItemFaturaVisao[], alvo: number, total: number): ItemFaturaVisao[] {
+  if (alvo === total) return itens;
+  if (alvo <= 0 || total <= 0 || !itens.length) return [];
+  const out = itens.map((it) => ({ ...it, valor: Math.round((it.valor * alvo) / total) }));
+  const dif = alvo - out.reduce((s, it) => s + it.valor, 0);
+  out[out.length - 1] = { ...out[out.length - 1], valor: out[out.length - 1].valor + dif };
+  return out;
+}
+
+// O que UMA fatura pôs no caixa, e em que dia (doc 02 §27.13, "como eu recebo"):
+// cada pagamento registrado conta no SEU dia — parcial inclusive — com o encargo
+// que a cascata alocou; fatura paga cujo `valorPago` passa da soma registrada
+// conta a diferença no dia da baixa. Sem pagamento registrado (legado, baixa pela
+// cobrança) sai exatamente o recebimento de antes: `valorPago` no dia da baixa.
+// Quem chama filtra pelo período.
+export function recebimentosDaFatura(
+  f: FaturaVisao & { dataPagamento: string | null },
+  pagamentos: PagamentoFaturaVisao[],
+): RecebimentoVisao[] {
+  const out: RecebimentoVisao[] = [];
+  let principalCoberto = 0;
+  let somaRegistrada = 0;
+  for (const p of pagamentos) {
+    if (p.valor <= 0) continue;
+    const principal = p.valor - Math.min(Math.max(0, p.encargos), p.valor);
+    out.push({
+      contaId: f.contaId, origem: 'fatura', dataPagamento: p.data, valor: p.valor,
+      vencimento: f.vencimento, valorTotal: principal, itens: ratearItens(f.itens, principal, f.valorTotal),
+    });
+    principalCoberto += principal;
+    somaRegistrada += p.valor;
+  }
+  const paga = ['PAGA', 'PAGA_EM_ATRASO'].includes(f.status.toUpperCase());
+  if (!paga) return out;
+  const dia = f.dataPagamento ?? f.vencimento;
+  if (!pagamentos.length) {
+    out.push({ contaId: f.contaId, origem: 'fatura', dataPagamento: dia, valor: f.valorPago ?? f.valorTotal, vencimento: f.vencimento, valorTotal: f.valorTotal, itens: f.itens });
+    return out;
+  }
+  const resto = (f.valorPago ?? 0) - somaRegistrada;
+  if (resto > 0) {
+    const face = Math.min(resto, Math.max(0, f.valorTotal - principalCoberto));
+    out.push({ contaId: f.contaId, origem: 'fatura', dataPagamento: dia, valor: resto, vencimento: f.vencimento, valorTotal: face, itens: ratearItens(f.itens, face, f.valorTotal) });
+  }
+  return out;
+}
+
 // Mês a mês: a mesma agregação, uma vez por mês — faturas pelo mês de VENCIMENTO,
 // recebimentos pelo mês de PAGAMENTO. Meses sem nada não aparecem — quem exibe
 // preenche a série.

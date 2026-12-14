@@ -120,9 +120,11 @@ export function CarteiraPage() {
       r.entradas ? `${compacto(r.entradas)} de entradas` : null,
       r.saldosRescisao ? `${compacto(r.saldosRescisao)} de saldos de rescisão` : null,
     ].filter(Boolean).join(', ');
-    if (!aberto) return <><b>{compacto(r.valor)} entraram</b>{origem ? `: ${origem}` : ''}. {compacto(x.vencidas.valor)} ficaram vencidos com {plural(x.vencidas.clientes, 'cliente', 'clientes')}.</>;
+    // Recebido como o dinheiro cai (doc 02 §27.13): parcial no dia, entrada no cartão no crédito.
+    const comoCai = ' Conta como o dinheiro cai: pagamento parcial no dia em que entra; entrada no cartão, parcela a parcela, no dia do crédito.';
+    if (!aberto) return <><b>{compacto(r.valor)} entraram</b>{origem ? `: ${origem}` : ''}.{comoCai} {compacto(x.vencidas.valor)} ficaram vencidos com {plural(x.vencidas.clientes, 'cliente', 'clientes')}.</>;
     const proj = x.pagas.valor + x.aVencer.valor;
-    return <><b>{compacto(r.valor)} entraram</b>{origem ? `: ${origem}` : ''}. Se tudo que falta vencer entrar, as faturas do período fecham em {compacto(proj)} ({pct(proj, t)}% do teto). Faltam os {compacto(x.vencidas.valor)} vencidos de {plural(x.vencidas.clientes, 'cliente', 'clientes')}.</>;
+    return <><b>{compacto(r.valor)} entraram</b>{origem ? `: ${origem}` : ''}.{comoCai} Se tudo que falta vencer entrar, as faturas do período fecham em {compacto(proj)} ({pct(proj, t)}% do teto). Faltam os {compacto(x.vencidas.valor)} vencidos de {plural(x.vencidas.clientes, 'cliente', 'clientes')}.</>;
   };
 
 

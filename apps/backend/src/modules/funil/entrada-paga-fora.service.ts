@@ -1,4 +1,7 @@
+import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { Queue } from 'bullmq';
 import { Prisma, SituacaoRecebimentoCartao } from '@prisma/client';
 import {
   agruparComprasAsaas,
@@ -9,6 +12,7 @@ import {
   dataCalendarioUTC,
   dataHojeBrasil,
   entradaAVista,
+  FUSO_NEGOCIO,
   inicioDiaUTC,
   PagamentoAsaasDaEntrada,
   situacaoParcelaCartao,
@@ -17,6 +21,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AsaasService } from '../asaas/asaas.service';
 import { AsaasLeituraService } from '../asaas/asaas-leitura.service';
 import { NotificacaoService } from '../notificacao/notificacao.service';
+import { QUEUE_NAMES } from '../queues/queues.module';
 import { FormalizacaoService } from './formalizacao.service';
 
 // ============================================================
@@ -52,6 +57,8 @@ export class EntradaPagaForaService {
     private readonly leitura: AsaasLeituraService,
     private readonly formalizacao: FormalizacaoService,
     private readonly notificacao: NotificacaoService,
+    @InjectQueue(QUEUE_NAMES.ATIVAR_CONTRATO)
+    private readonly fila: Queue,
   ) {}
 
   // Contrato apto a receber a entrada: o mesmo portão de "gerar cobrança da
@@ -367,6 +374,12 @@ export class EntradaPagaForaService {
   // "Conferir no Asaas": relê cada parcela ainda não creditada (aviso perdido).
   async conferir(contratoId: string) {
     const lista = await this.prisma.db.recebimentoCartao.findMany({ where: { contratoId, situacao: 'CONFIRMADO' } });
+    const mudaram = await this.conferirNoAsaas(lista);
+    return { ...(await this.recebimentos(contratoId)), conferidas: lista.length, mudaram };
+  }
+
+  // Relê cada parcela no Asaas e aplica crédito, estorno ou chargeback.
+  private async conferirNoAsaas(lista: { id: string; asaasPaymentId: string; valor: Prisma.Decimal }[]) {
     let mudaram = 0;
     for (const r of lista) {
       const lida = await this.leitura.lerCobranca(r.asaasPaymentId);
@@ -376,7 +389,27 @@ export class EntradaPagaForaService {
       const data = (p.creditDate ?? p.paymentDate ?? null)?.slice(0, 10) ?? null;
       if (await this.aplicarSituacao(r.id, nova, data, cent(r.valor), p)) mudaram += 1;
     }
-    return { ...(await this.recebimentos(contratoId)), conferidas: lista.length, mudaram };
+    return mudaram;
+  }
+
+  // Reserva do webhook (doc 02 §27.13): todo dia às 7h relê no Asaas as parcelas
+  // ainda não creditadas cuja previsão de crédito já chegou. O agendamento SÓ
+  // enfileira (Regra 4); o worker chama `conferirParcelasDoDia`.
+  @Cron('0 7 * * *', { timeZone: FUSO_NEGOCIO })
+  async cronConferenciaCartao(): Promise<void> {
+    await this.fila.add('cartao-conferencia', { contratoId: '' }, { jobId: `cartao-conferencia-${dataHojeBrasil()}`, removeOnComplete: true, removeOnFail: 50 });
+    this.logger.log('[cron] conferência diária das parcelas de cartão enfileirada');
+  }
+
+  async conferirParcelasDoDia() {
+    const hoje = dataHojeBrasil();
+    const lista = await this.prisma.db.recebimentoCartao.findMany({
+      where: { situacao: 'CONFIRMADO', OR: [{ previsaoCredito: null }, { previsaoCredito: { lte: inicioDiaUTC(hoje) } }] },
+      select: { id: true, asaasPaymentId: true, valor: true },
+    });
+    const mudaram = await this.conferirNoAsaas(lista);
+    this.logger.log(`conferência das parcelas de cartão (${hoje}): ${lista.length} lida(s), ${mudaram} atualizada(s)`);
+    return { dia: hoje, conferidas: lista.length, mudaram };
   }
 
   // Aviso do Asaas sobre uma parcela (fila, Regra 4): crédito, estorno ou chargeback.

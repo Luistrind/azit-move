@@ -3069,7 +3069,7 @@ escolhe o período (mês, semana, últimos 7 dias, de–até; navega mês a mês
 | Cartão | Base | Definição | Valor |
 |---|---|---|---|
 | **Teto** | vencimento | faturas cujo vencimento cai no período, exceto RENEGOCIADA/NOVADA (substituídas) | soma de `valorTotal` |
-| **Recebido** | **data de pagamento (caixa)** | tudo que entrou na conta no período: faturas PAGA/PAGA_EM_ATRASO pagas no período, de **qualquer vencimento**, + entradas de contrato e de acordo (`LancamentoConta`) | `valorPago` das faturas + valor das entradas |
+| **Recebido** | **data de pagamento (caixa)** | tudo que entrou na conta no período: pagamentos das faturas no seu dia (parcial inclusive, §27.13), de **qualquer vencimento**, + entradas de contrato e de acordo (`LancamentoConta`; entrada no cartão conta parcela a parcela no dia do crédito, §27.13) | valor de cada pagamento + valor das entradas (cartão: líquido creditado) |
 | **Vencidas** | vencimento | ABERTA/FECHADA com vencimento < hoje (fuso Brasil) | `valorTotal` |
 | **A vencer** | vencimento | ABERTA/FECHADA com vencimento ≥ hoje (inclui "vence hoje") | `valorTotal` |
 
@@ -3411,6 +3411,41 @@ dinâmica e ganhar a foto do início.
 - **Quitação antecipada não move o teto do mês**: a fatura do mês paga na quitação continua no
   teto, como paga. Não é motivo da ponte.
 - Fora de produção há o botão "Tirar foto agora (teste)", para homologar sem esperar o dia 1.
+
+### 27.13 Recebido como o dinheiro cai: cartão por crédito e pagamento parcial no dia (decisão Luís, 2026-12-14)
+
+Origem: conferência Asaas × Carteira de dezembro (14/12). Pela **data de recebimento** o Asaas
+mostrava R$ 110.142,66 e a Carteira R$ 101.414,27. A diferença, conferida cliente a cliente, vinha
+de fora do sistema (franquia de locação, acordo antigo, parcelas de cartão de vendas anteriores ao
+sistema) e de duas regras da Carteira que não seguiam o caixa. Luís: "preciso que ele seja como eu
+recebo". (O painel inicial do Asaas filtra por **data de vencimento** — não serve de comparação.)
+
+1. **Entrada paga no cartão conta parcela a parcela, no dia do crédito.** A entrada vale para o
+   cliente no pagamento (§4-A.3: o contrato ativa, o cliente não deve nada dela), mas o **Recebido**
+   da Carteira só conta cada parcela do cartão quando o Asaas credita na conta (`RecebimentoCartao`
+   CREDITADO, pelo dia `creditadoEm`), pelo **valor líquido** — o que a Azit recebe; a soma dos
+   líquidos é a entrada (o acréscimo do cartão cobre a tarifa). Parcela ainda a creditar não conta;
+   estornada não conta. O lançamento da entrada na conta (`LancamentoConta` ENTRADA_CONTRATO)
+   continua existindo para o contrato e a ficha, mas **sai do caixa** quando a entrada foi paga no
+   cartão. Vale para os dois caminhos: cartão feito à mão e ligado pelo botão "Entrada já paga no
+   Asaas", e entrada cobrada no cartão pelo sistema. Entrada paga por Pix ou boleto segue contando
+   no dia do pagamento. Caso Wanderson (2026120004): os R$ 1.990,00 saem de novembro; entram
+   R$ 497,50 em cada mês de crédito (previstos 28/12, 29/01, 02/03 e 05/04).
+2. **Pagamento parcial conta no dia em que entra.** Cada pagamento registrado na fatura
+   (`PagamentoFatura`, Fatura Azit §32) conta no Recebido do seu dia — antes só contava a fatura
+   quitada, e o parcial ficava fora até a quitação (caso Alessandro: R$ 350,00 em 12/12 e R$ 281,00
+   em 14/12 na fatura 2, ainda em aberto). O encargo recebido de cada pagamento é o que a cascata
+   alocou em multa/atualização; o resto é principal, rateado pelos itens da fatura no "por produto".
+   Fatura paga sem pagamento registrado (legado, baixa pela cobrança) conta como antes, pelo
+   `valorPago` no dia da baixa; se a fatura quitada tiver pagamentos registrados que não somam o
+   `valorPago`, a diferença conta no dia da baixa.
+3. **Conferência diária das parcelas do cartão.** O aviso do Asaas (webhook PAYMENT_RECEIVED, fila —
+   Regra 4) marca a parcela como creditada. Como reserva, todo dia às 7h o sistema relê no Asaas as
+   parcelas confirmadas cuja previsão de crédito já chegou e atualiza crédito, estorno ou
+   chargeback — um aviso perdido não deixa o caixa para trás.
+
+Fora do sistema e fora do Recebido (como antes): cobranças avulsas sem contrato (franquia de
+locação), acordos antigos não migrados e parcelas de cartão de vendas anteriores ao sistema.
 
 ---
 

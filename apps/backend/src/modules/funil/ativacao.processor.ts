@@ -25,6 +25,10 @@ export class AtivacaoProcessor extends WorkerHost {
     if (job.name === 'cartao-evento') {
       return this.entradaFora.eventoDoAsaas(job.data.pagamentoId ?? '', job.data.evento ?? '', job.data.data ?? null);
     }
+    // Conferência diária das parcelas de cartão com o Asaas (doc 02 §27.13): reserva do webhook.
+    if (job.name === 'cartao-conferencia') {
+      return this.entradaFora.conferirParcelasDoDia();
+    }
     // Entrada VENCIDA sem pagamento (auditoria 15/09, P0-3): alerta a carteira
     // — reemissão/cancelamento são ação manual até a expiração automática do
     // estado entrar (decisão de domínio, Bloco B da auditoria).
@@ -60,6 +64,10 @@ export class AtivacaoProcessor extends WorkerHost {
   // a fila. Log + notificação no sino com o motivo.
   @OnWorkerEvent('failed')
   async onFailed(job: Job<{ contratoId: string }> | undefined, err: Error) {
+    if (job?.name === 'cartao-conferencia') {
+      this.logger.error(`Conferência diária das parcelas de cartão falhou: ${err.message}`);
+      return;
+    }
     const contratoId = job?.data?.contratoId ?? 'desconhecido';
     const motivo = (err as Error & { response?: { mensagem?: string } })?.response?.mensagem ?? err.message;
     this.logger.error(`ATIVACAO FALHOU (contrato ${contratoId}): ${motivo}`);

@@ -8,6 +8,7 @@ import {
   explicarVariacaoTeto,
   inicioDiaUTC,
   periodoDoMes,
+  recebimentosDaFatura,
   somarDiasISO,
   FaturaVisao,
   GrupoVariacaoTeto,
@@ -111,6 +112,17 @@ const SELECT_FATURA = {
 } satisfies Prisma.FaturaSelect;
 
 type FaturaRow = Prisma.FaturaGetPayload<{ select: typeof SELECT_FATURA }>;
+
+// Para o caixa (§27.13): os pagamentos registrados da fatura, com o que a
+// cascata pôs em encargo (multa/atualização).
+const SELECT_FATURA_CAIXA = {
+  ...SELECT_FATURA,
+  pagamentos: {
+    where: { valor: { gt: 0 } },
+    orderBy: { dataPagamento: 'asc' },
+    select: { dataPagamento: true, valor: true, alocacoes: { where: { tipoEncargo: { not: null } }, select: { valor: true } } },
+  },
+} satisfies Prisma.FaturaSelect;
 
 @Injectable()
 export class CarteiraVisaoService {
@@ -248,30 +260,71 @@ export class CarteiraVisaoService {
     return this.mapearFaturas(rows);
   }
 
-  // Caixa: faturas PAGAS em [de, ate] (qualquer vencimento) + entradas de
-  // contrato/acordo lançadas na conta com pagamento em [de, ate].
+  // Caixa (doc 02 §27.13, "como eu recebo"): o que entrou em [de, ate], de
+  // qualquer vencimento — cada pagamento registrado da fatura no SEU dia (parcial
+  // inclusive), fatura paga sem registro (legado) no dia da baixa, entradas de
+  // contrato/acordo lançadas na conta e, da entrada paga no CARTÃO, cada parcela
+  // no dia em que o Asaas creditou (líquido) — não no dia da compra.
   private async carregarRecebimentos(de: string, ate: string): Promise<RecebimentoCarregado[]> {
-    const [faturas, lancamentos] = await Promise.all([
+    const janela = this.janela(de, ate);
+    const [faturas, lancamentos, creditadas] = await Promise.all([
       this.prisma.db.fatura.findMany({
-        where: { deletedAt: null, status: { in: ['PAGA', 'PAGA_EM_ATRASO'] }, dataPagamento: this.janela(de, ate) },
-        select: SELECT_FATURA,
+        where: {
+          deletedAt: null,
+          OR: [
+            { status: { in: ['PAGA', 'PAGA_EM_ATRASO'] }, dataPagamento: janela },
+            { pagamentos: { some: { dataPagamento: janela, valor: { gt: 0 } } } },
+          ],
+        },
+        select: SELECT_FATURA_CAIXA,
       }),
       this.prisma.db.lancamentoConta.findMany({
-        where: { dataPagamento: this.janela(de, ate) },
-        select: { contaId: true, tipo: true, valor: true, dataPagamento: true, conta: SELECT_CONTA },
+        where: { dataPagamento: janela },
+        select: { contaId: true, contratoId: true, tipo: true, valor: true, dataPagamento: true, conta: SELECT_CONTA },
+      }),
+      this.prisma.db.recebimentoCartao.findMany({
+        where: { forma: 'CREDIT_CARD', situacao: 'CREDITADO', creditadoEm: janela },
+        select: { valor: true, valorLiquido: true, creditadoEm: true, contrato: { select: { contaId: true, conta: SELECT_CONTA } } },
       }),
     ]);
-    const pagas = await this.mapearFaturas(faturas);
-    const recs: RecebimentoCarregado[] = pagas.map((f) => ({
-      contaId: f.contaId, titularId: f.titularId, titular: f.titular, bloqueada: f.bloqueada,
-      origem: 'fatura',
-      dataPagamento: f.dataPagamento ?? f.vencimento,
-      valor: f.valorPago ?? f.valorTotal,
-      vencimento: f.vencimento,
-      valorTotal: f.valorTotal,
-      itens: f.itens,
-    }));
+    // Entrada paga no cartão: o lançamento da conta sai do caixa (as parcelas creditadas entram).
+    const contratosLancados = [...new Set(lancamentos.map((l) => l.contratoId).filter((id): id is string => !!id))];
+    const noCartao = new Set(
+      contratosLancados.length
+        ? (await this.prisma.db.recebimentoCartao.findMany({
+            where: { contratoId: { in: contratosLancados }, forma: 'CREDIT_CARD' },
+            select: { contratoId: true },
+            distinct: ['contratoId'],
+          })).map((r) => r.contratoId)
+        : [],
+    );
+
+    const mapeadas = await this.mapearFaturas(faturas);
+    const doDia = (d: string) => d >= de && d <= ate;
+    const recs: RecebimentoCarregado[] = [];
+    for (const [i, f] of mapeadas.entries()) {
+      const pagamentos = faturas[i].pagamentos.map((p) => ({
+        data: dataCalendarioUTC(p.dataPagamento),
+        valor: this.cent(p.valor),
+        encargos: p.alocacoes.reduce((s, a) => s + this.cent(a.valor), 0),
+      }));
+      for (const r of recebimentosDaFatura(f, pagamentos)) {
+        if (doDia(r.dataPagamento)) recs.push({ ...r, titularId: f.titularId, titular: f.titular, bloqueada: f.bloqueada });
+      }
+    }
+    for (const c of creditadas) {
+      recs.push({
+        contaId: c.contrato.contaId,
+        titularId: c.contrato.conta.titularId,
+        titular: c.contrato.conta.titular.nome,
+        bloqueada: c.contrato.conta.contratosCredito.some((x) => x.veiculoBloqueadoEm !== null),
+        origem: 'entrada_contrato',
+        dataPagamento: dataCalendarioUTC(c.creditadoEm!),
+        valor: this.cent(c.valorLiquido ?? c.valor),
+      });
+    }
     for (const l of lancamentos) {
+      if (l.tipo === 'ENTRADA_CONTRATO' && l.contratoId && noCartao.has(l.contratoId)) continue;
       recs.push({
         contaId: l.contaId,
         titularId: l.conta.titularId,

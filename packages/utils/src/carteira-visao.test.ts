@@ -6,6 +6,7 @@ import {
   estadoFaturaVisao,
   explicarVariacaoTeto,
   ocorrenciasDoDiaNoMes,
+  recebimentosDaFatura,
   variacaoPct,
   FaturaVisao,
   RecebimentoVisao,
@@ -287,5 +288,55 @@ describe('explicarVariacaoTeto — por que o teto muda de um mês para o outro (
     const r = explicarVariacaoTeto(semanais('c1', TER_JAN), semanais('c1', TER_JAN), { de: '2027-01', para: '2027-01' }, HOJE);
     expect(r.grupos).toEqual([]);
     expect(r.diferenca).toBe(0);
+  });
+});
+
+describe('recebimentosDaFatura — caixa como o dinheiro cai (doc 02 §27.13)', () => {
+  const base = (over: Partial<FaturaVisao> & { status: string; dataPagamento?: string | null }) => ({
+    ...fat({ contaId: 'A', vencimento: '2026-12-05', ...over }),
+    dataPagamento: over.dataPagamento ?? null,
+  });
+
+  it('fatura paga sem pagamento registrado (legado): o mesmo recebimento de antes', () => {
+    const f = base({ status: 'PAGA_EM_ATRASO', valorPago: 101727, dataPagamento: '2026-12-09' });
+    expect(recebimentosDaFatura(f, [])).toEqual([
+      { contaId: 'A', origem: 'fatura', dataPagamento: '2026-12-09', valor: 101727, vencimento: '2026-12-05', valorTotal: 99700, itens: f.itens },
+    ]);
+  });
+
+  it('parcial em fatura ainda em aberto conta no dia dele (caso Alessandro)', () => {
+    const f = base({ status: 'FECHADA', valorPago: 63100 });
+    const r = recebimentosDaFatura(f, [
+      { data: '2026-12-12', valor: 35000, encargos: 0 },
+      { data: '2026-12-14', valor: 28100, encargos: 935 },
+    ]);
+    expect(r.map((x) => [x.dataPagamento, x.valor, x.valorTotal])).toEqual([['2026-12-12', 35000, 35000], ['2026-12-14', 28100, 27165]]);
+    // itens rateados somam o principal de cada pagamento
+    expect(r.map((x) => x.itens!.reduce((s, it) => s + it.valor, 0))).toEqual([35000, 27165]);
+  });
+
+  it('fatura quitada em pagamentos registrados: nada conta em dobro no dia da quitação', () => {
+    const f = base({ status: 'PAGA', valorPago: 99700, dataPagamento: '2026-12-20' });
+    const r = recebimentosDaFatura(f, [
+      { data: '2026-12-12', valor: 35000, encargos: 0 },
+      { data: '2026-12-20', valor: 64700, encargos: 0 },
+    ]);
+    expect(r.reduce((s, x) => s + x.valor, 0)).toBe(99700);
+    expect(r).toHaveLength(2);
+  });
+
+  it('paga com valorPago além do registrado: a diferença conta no dia da baixa', () => {
+    const f = base({ status: 'PAGA', valorPago: 99700, dataPagamento: '2026-12-20' });
+    const r = recebimentosDaFatura(f, [{ data: '2026-12-12', valor: 35000, encargos: 0 }]);
+    expect(r.map((x) => [x.dataPagamento, x.valor, x.valorTotal])).toEqual([['2026-12-12', 35000, 35000], ['2026-12-20', 64700, 64700]]);
+  });
+
+  it('na agregação, o encargo do parcial entra em encargos recebidos e o principal no por produto', () => {
+    const f = base({ status: 'FECHADA', valorPago: 28100 });
+    const recebimentos = recebimentosDaFatura(f, [{ data: '2026-12-14', valor: 28100, encargos: 935 }]);
+    const v = agregarVisaoCarteira([], '2026-12-14', { recebimentos, periodo: { de: '2026-12-01', ate: '2026-12-31' } });
+    expect(v.recebido.valor).toBe(28100);
+    expect(v.recebido.encargos).toBe(935);
+    expect(v.porProduto.reduce((s, l) => s + l.recebido, 0)).toBe(27165);
   });
 });

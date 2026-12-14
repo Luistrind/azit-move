@@ -159,7 +159,7 @@ export function BlocoRecebimentosCartao({ contratoId }: { contratoId: string }) 
     <Bloco
       titulo="Entrada paga no cartão"
       tag={`${r.creditadas} de ${n} creditada${n === 1 ? '' : 's'}`}
-      leitura={<>A entrada foi paga no Asaas por fora da cobrança do sistema e já vale: o cliente não deve nada dela. Aqui se acompanha o <b>dinheiro da Azit</b>: cada parcela do cartão cai na conta no seu mês (não antecipamos). Estorno ou contestação avisam a Carteira.</>}
+      leitura={<>A entrada foi paga no Asaas por fora da cobrança do sistema e já vale: o cliente não deve nada dela. Aqui se acompanha o <b>dinheiro da Azit</b>: cada parcela do cartão cai na conta no seu mês (não antecipamos) e só então entra no recebido da Carteira. O sistema confere com o Asaas todo dia às 7h, além do aviso automático. Estorno ou contestação avisam a Carteira.</>}
     >
     <div className="flex flex-col gap-[8px]">
       <div className="flex flex-wrap items-center gap-[8px] text-[12.5px]" style={{ color: 'var(--text-body)' }}>

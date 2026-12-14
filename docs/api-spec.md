@@ -1448,8 +1448,11 @@ O título lista `natureza.grupo { codigo, nome }` e `centro` pode ser `null`.
 ### 4.8-A Visão da carteira por período (doc 02 §27, 30/10/2026)
 
 Todas as rotas abaixo usam a MESMA agregação (`agregarVisaoCarteira`, @azit/utils). `teto`/`pagas`/
-`vencidas`/`aVencer` são por VENCIMENTO; `recebido` é CAIXA (data de pagamento: faturas de qualquer
-vencimento + entradas de contrato/acordo). `porProduto` só tem PRODUTO como linha (31/10): acordo,
+`vencidas`/`aVencer` são por VENCIMENTO; `recebido` é CAIXA, como o dinheiro cai (§27.13): cada pagamento
+registrado da fatura no seu dia (parcial inclusive; legado pela baixa), de qualquer vencimento, +
+entradas de contrato/acordo — a entrada paga no cartão conta parcela a parcela no dia do crédito, pelo
+líquido. Parcelas de cartão a creditar são conferidas com o Asaas todo dia às 7h (fila `ativar-contrato`,
+job `cartao-conferencia`), além do webhook. `porProduto` só tem PRODUTO como linha (31/10): acordo,
 entradas, intermediárias e avulsos somam dentro do produto e aparecem em `composicao[]`. Datas são
 data-calendário no fuso do negócio.
 

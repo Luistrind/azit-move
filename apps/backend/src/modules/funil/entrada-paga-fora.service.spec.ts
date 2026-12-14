@@ -62,8 +62,9 @@ function montar(opts: { cobrancas?: unknown[]; usados?: string[]; entradaCobranc
     ativarPacotePorPagamento: jest.fn().mockResolvedValue(opts.ativacao ?? { contratoId: 'ct-1', numero: '2026120004', status: 'ativo', cronogramaGerado: true, contratosAtivados: 1 }),
   };
   const notificacao = { emitir: jest.fn().mockResolvedValue(undefined) };
-  const service = new EntradaPagaForaService({ db } as never, asaas as never, leitura as never, formalizacao as never, notificacao as never);
-  return { service, db, leitura, asaas, formalizacao, notificacao, recebimentoCartao };
+  const fila = { add: jest.fn().mockResolvedValue({}) };
+  const service = new EntradaPagaForaService({ db } as never, asaas as never, leitura as never, formalizacao as never, notificacao as never, fila as never);
+  return { service, db, leitura, asaas, formalizacao, notificacao, recebimentoCartao, fila };
 }
 
 describe('EntradaPagaForaService (doc 02 §4-A.3)', () => {
@@ -129,6 +130,22 @@ describe('EntradaPagaForaService (doc 02 §4-A.3)', () => {
     expect(await service.eventoDoAsaas('pay_2', 'PAYMENT_CHARGEBACK_REQUESTED', null)).toEqual({ resultado: 'estornado' });
     expect(notificacao.emitir).toHaveBeenCalledWith(expect.objectContaining({ tipo: 'FALHA', area: 'CARTEIRA_COBRANCA' }));
     expect(await service.eventoDoAsaas('pay_2', 'PAYMENT_UPDATED', null)).toEqual({ resultado: 'ignorado' });
+  });
+
+  // Reserva do webhook (doc 02 §27.13): a conferência diária relê as parcelas
+  // com crédito previsto até hoje e marca as que o Asaas já creditou.
+  it('conferência diária: o cron só enfileira; o worker credita a parcela que o Asaas já pagou', async () => {
+    const { service, recebimentoCartao, leitura, fila } = montar();
+    await service.cronConferenciaCartao();
+    expect(fila.add).toHaveBeenCalledWith('cartao-conferencia', expect.anything(), expect.objectContaining({ jobId: expect.stringMatching(/^cartao-conferencia-\d{4}-\d{2}-\d{2}$/) }));
+
+    recebimentoCartao.findMany.mockResolvedValue([{ id: 'rc-1', asaasPaymentId: 'pay_1', valor: new Prisma.Decimal('515.61') }]);
+    recebimentoCartao.findUnique.mockResolvedValue({ id: 'rc-1', parcela: 1, totalParcelas: 4, valor: new Prisma.Decimal('515.61'), situacao: 'CONFIRMADO', contrato: { id: 'ct-1', numero: '2026120004' } });
+    leitura.lerCobranca.mockResolvedValue({ id: 'pay_1', status: 'RECEIVED', creditDate: '2026-12-28', netValue: 497.5 });
+    const r = await service.conferirParcelasDoDia();
+    expect(r).toMatchObject({ conferidas: 1, mudaram: 1 });
+    expect(recebimentoCartao.findMany.mock.calls[0][0].where).toMatchObject({ situacao: 'CONFIRMADO' });
+    expect(recebimentoCartao.update.mock.calls[0][0].data).toMatchObject({ situacao: 'CREDITADO', creditadoEm: new Date('2026-12-28T00:00:00.000Z'), valorLiquido: '497.50' });
   });
 });
 
