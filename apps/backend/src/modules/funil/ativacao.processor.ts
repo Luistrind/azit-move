@@ -19,7 +19,7 @@ export class AtivacaoProcessor extends WorkerHost {
   ) {
     super();
   }
-  async process(job: Job<{ contratoId: string; paymentDate?: string; valorRecebido?: number; pagamentoId?: string; evento?: string; data?: string | null }>) {
+  async process(job: Job<{ contratoId: string; paymentDate?: string; valorRecebido?: number; pagamentoId?: string; evento?: string; data?: string | null; parcelamentoId?: string }>) {
     // Parcela de entrada paga no cartão fora do sistema (doc 02 §4-A.3, 10/12):
     // crédito caiu, estorno ou chargeback — atualiza o recebimento.
     if (job.name === 'cartao-evento') {
@@ -38,6 +38,11 @@ export class AtivacaoProcessor extends WorkerHost {
     if (!(await this.formalizacao.contratoExiste(job.data.contratoId))) {
       this.logger.warn(`ativacao ${job.data.contratoId}: contrato inexistente neste ambiente — ignorado`);
       return { resultado: 'contrato_de_outro_ambiente' };
+    }
+    // Entrada cobrada no cartão parcelado (doc 02 §4-A.3, 14/12): ativa na
+    // aprovação do cartão, pelo total do parcelamento.
+    if (job.data.parcelamentoId) {
+      return this.entradaFora.ativarPorCartaoDoSistema(job.data.contratoId, job.data.parcelamentoId);
     }
     // Entrada só vale inteira (doc 02 §32.6): o valor recebido vai junto e o
     // serviço NÃO ativa se vier abaixo da entrada (registra e avisa a carteira).

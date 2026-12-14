@@ -329,6 +329,29 @@ Uma opção concreta apresentada na simulação. **Três origens**:
 >    "Entrada paga no cartão em N× — X de N creditadas — próxima em …".
 > 7. **Auditoria:** quem registrou, quando, a compra do Asaas, o valor pago e o acréscimo.
 
+> **Entrada cobrada NO CARTÃO pelo sistema (decisão 2026-12-14, Luís).** Na hora de gerar a
+> cobrança da entrada, o operador escolhe **Pix** (como sempre) ou **cartão de crédito em 1× a
+> 12×** (`MAX_PARCELAS_CARTAO_ENTRADA`). Regra:
+> 1. **O cliente paga o acréscimo do cartão.** A API do Asaas não repassa o custo do parcelamento
+>    sozinha: o sistema calcula o total para que a Azit receba **a entrada cheia, líquida da tarifa
+>    do cartão** — total = (entrada + tarifa fixa) ÷ (1 − tarifa % da faixa de parcelas). A tabela
+>    de tarifas fica em `packages/utils` (`TARIFA_CARTAO_ASAAS`) e é **padrão provisório**
+>    (Regra 12): tarifas públicas do Asaas — 1×: 2,99% + R$ 0,49; 2–6×: 3,49% + R$ 0,49;
+>    7–12×: 3,99% + R$ 0,49 —, a confirmar com o contrato da conta. Conferência: o caso Wanderson
+>    (R$ 1.990 em 4×) dá R$ 2.062,48 pela fórmula (arredondada para cima), contra R$ 2.062,44 cobrados pelo painel.
+>    Na tela é "acréscimo do cartão", nunca "juros".
+> 2. **A cobrança** é um parcelamento no cartão no Asaas (`installmentCount` + `totalValue`), com a
+>    mesma referência `ativacao:<contrato>`. O número de parcelas é escolhido antes de gerar; para
+>    mudar, cancela-se e gera-se outra. O link de pagamento do Asaas aparece na tela para o operador
+>    enviar ao cliente (vale também para o Pix).
+> 3. **Ativa na aprovação do cartão.** A operadora garante o valor no dia da compra: quando as
+>    parcelas do parcelamento estão confirmadas, o contrato ativa (dia zero = data da confirmação),
+>    com a regra da entrada inteira aplicada ao **total do parcelamento**. Enquanto alguma parcela
+>    ainda não aparece confirmada, o sistema espera o aviso seguinte (não trata como entrada a menor).
+> 4. **A conciliação é a do item 6 acima:** cada parcela vira um recebimento de cartão do
+>    contrato, acompanhado até o crédito cair (a Azit não antecipa); estorno/chargeback avisa a
+>    Carteira. O acréscimo fica registrado, não vira crédito do cliente.
+
 ### 4-A.4 Proposta
 
 A oferta escolhida formalizada como pedido de crédito. É o que **persiste** e tem **máquina de estados própria** (distinta da do ContratoCredito). A proposta aprovada **gera** o ContratoCredito.

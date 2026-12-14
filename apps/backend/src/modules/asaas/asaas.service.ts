@@ -17,6 +17,7 @@ export interface CobrancaAsaas {
   value: number; // centavos
   simulada: boolean;
   invoiceUrl?: string | null; // página da cobrança no Asaas (boleto + Pix)
+  parcelamentoId?: string | null; // cartão parcelado: id do parcelamento (installment)
 }
 
 @Injectable()
@@ -206,8 +207,12 @@ export class AsaasService {
     cancelarRegistroAposVencimento?: boolean;
     // Padrão PIX (decisão 23/09). BOLETO só onde o boleto é a regra: o boleto
     // único do saldo da rescisão, que é o que se negativa (doc 02 §29.3).
-    formaPagamento?: 'PIX' | 'BOLETO';
+    formaPagamento?: 'PIX' | 'BOLETO' | 'CREDIT_CARD';
+    // Cartão parcelado (doc 02 §4-A.3, 14/12): `valor` é o TOTAL e o Asaas divide
+    // em `parcelas` (installmentCount + totalValue; o arredondamento vai na última).
+    parcelas?: number;
   }): Promise<CobrancaAsaas> {
+    const parcelado = params.formaPagamento === 'CREDIT_CARD' && (params.parcelas ?? 1) > 1;
     if (this.simulado) {
       const id = `pay_sim_${params.externalReference}`;
       this.logger.log(
@@ -220,18 +225,21 @@ export class AsaasService {
         value: params.valor,
         simulada: true,
         invoiceUrl: `https://sandbox.asaas.com/i/sim_${encodeURIComponent(params.externalReference)}`,
+        parcelamentoId: parcelado ? `inst_sim_${params.externalReference}` : null,
       };
     }
 
     // Modo real (sandbox/prod) — exercido quando ASAAS_API_KEY existir. O Asaas
     // calcula multa+juros sobre o atraso (opção 2): o valor pago no webhook já vem
     // com o encargo embutido.
-    const data = await this.call<{ id: string; status: string; invoiceUrl?: string | null }>('/payments', {
+    const data = await this.call<{ id: string; status: string; invoiceUrl?: string | null; installment?: string | null }>('/payments', {
       customer: params.customerId,
       // PIX (decisão Luís 23/09, doc 02 §11.2): toda cobrança do sistema nasce
       // PIX. Antes era UNDEFINED — o cliente escolhia boleto/PIX/cartão na fatura.
       billingType: params.formaPagamento ?? 'PIX',
-      value: Number(centavosParaReaisString(params.valor)),
+      ...(parcelado
+        ? { installmentCount: params.parcelas, totalValue: Number(centavosParaReaisString(params.valor)) }
+        : { value: Number(centavosParaReaisString(params.valor)) }),
       dueDate: dataCalendarioUTC(params.vencimento), // coluna de data (dia-calendário gravado em UTC)
       externalReference: params.externalReference,
       description: params.descricao,
@@ -246,6 +254,31 @@ export class AsaasService {
       value: params.valor,
       simulada: false,
       invoiceUrl: data.invoiceUrl ?? null,
+      parcelamentoId: data.installment ?? null,
     };
+  }
+
+  // Remove um parcelamento inteiro (DELETE /installments/{id}) — a entrada no
+  // cartão que vai ser trocada. Parcela já confirmada não sai: o Asaas recusa e
+  // aqui volta false (quem chamou não segue).
+  async removerParcelamento(parcelamentoId: string): Promise<boolean> {
+    if (this.simulado) {
+      this.logger.log(`[simulado] parcelamento ${parcelamentoId} removido`);
+      return true;
+    }
+    try {
+      const cred = this.integracoes.asaas();
+      const resp = await fetchAsaas(`${cred.apiUrl}/installments/${parcelamentoId}`, { method: 'DELETE', headers: { access_token: cred.apiKey } }, 'DELETE /installments/{id}');
+      if (!resp.ok) {
+        const txt = await resp.text().catch(() => '');
+        this.logger.warn(`Asaas DELETE /installments/${parcelamentoId} retornou ${resp.status}: ${txt.slice(0, 200)}`);
+        return false;
+      }
+      this.logger.log(`Parcelamento Asaas ${parcelamentoId} removido`);
+      return true;
+    } catch (e) {
+      this.logger.warn(`Falha ao remover parcelamento Asaas ${parcelamentoId}: ${(e as Error).message}`);
+      return false;
+    }
   }
 }

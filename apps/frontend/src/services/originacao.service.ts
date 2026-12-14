@@ -398,6 +398,8 @@ export const originacaoService = {
   async statusPacote(propostaId: string): Promise<{
     propostaId: string; ancoraId: string | null; entrada: number; entradaAVista: number; entradaParcelada: boolean;
     todasAssinaturas: boolean; cronogramaGerado: boolean;
+    // Cobrança da entrada emitida (doc 02 §4-A.3, 14/12): link do Asaas e, no cartão, parcelas e total.
+    entradaCobranca?: EntradaCobrancaEmitida | null;
     contratos: { id: string; numero: string; descricao: string; status: string; entrada: number; entradaAVista: number; entradaParcelada: boolean; ancora: boolean; assinadoTitular: boolean; assinadoAzit: boolean; ambasAssinaturas: boolean; cronogramaGerado: boolean }[];
     // Contratos de formalizações anteriores cancelados — fora do pacote vivo (27/10).
     contratosCancelados?: { id: string; numero: string; canceladoEm: string | null }[];
@@ -426,8 +428,9 @@ export const originacaoService = {
     return data;
   },
   // Mock de assinatura removido em 18/08 (doc 02 §21) — assinatura é só ZapSign.
-  async ativar(contratoId: string): Promise<{ status: string; entrada: number; entradaAVista: number; cobranca: { id: string } }> {
-    const { data } = await api.post(`/api/v1/contratos/${contratoId}/ativar`, {});
+  // Forma da cobrança da entrada (doc 02 §4-A.3, 14/12): Pix (padrão) ou cartão em 1× a 12×.
+  async ativar(contratoId: string, forma: { forma?: 'PIX' | 'CARTAO'; parcelas?: number } = {}): Promise<{ status: string; entrada: number; entradaAVista: number; cobranca: { id: string; link?: string | null } | null }> {
+    const { data } = await api.post(`/api/v1/contratos/${contratoId}/ativar`, forma);
     return data;
   },
   // Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, 10/12): as compras
@@ -477,4 +480,11 @@ export interface CandidatasEntradaPagaFora {
   entradaCobrada: number;
   ambienteAsaas: string;
   compras: CompraAsaasCandidata[];
+}
+
+export interface EntradaCobrancaEmitida {
+  link: string | null;
+  forma: 'pix' | 'cartao';
+  parcelas: number | null;
+  total: number | null; // centavos, com o acréscimo do cartão
 }

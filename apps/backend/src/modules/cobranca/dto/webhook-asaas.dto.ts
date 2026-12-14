@@ -23,6 +23,9 @@ export const webhookAsaasSchema = z.object({
       confirmedDate: z.string().nullish(),
       // Recebimento de cartão (doc 02 §4-A.3, 10/12): dia em que o crédito caiu.
       creditDate: z.string().nullish(),
+      // Entrada no cartão parcelado (doc 02 §4-A.3, 14/12): o parcelamento e o nº da parcela.
+      installment: z.string().nullish(),
+      installmentNumber: z.number().nullish(),
       pixTransaction: z.unknown(),
       // QR estático (doc 02 §32.4-A, 15/11): a cobrança que o Asaas cria ao
       // receber traz o id do QR; e o tipo, para saber se é Pix. O pagador

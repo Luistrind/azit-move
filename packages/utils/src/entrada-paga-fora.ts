@@ -143,3 +143,39 @@ export function avaliarEntradaPagaFora(
   }
   return { valida: true, motivo: null, acrescimo };
 }
+
+// ============================================================
+// Entrada cobrada NO CARTÃO pelo sistema (doc 02 §4-A.3, decisão Luís 14/12/2026).
+// O cliente paga o acréscimo do cartão: o total é calculado para a Azit receber a
+// entrada cheia, líquida da tarifa do Asaas. A API do Asaas não repassa esse custo
+// sozinha — a conta mora aqui (Regra 16).
+// ============================================================
+
+export const MAX_PARCELAS_CARTAO_ENTRADA = 12;
+
+// PADRÃO PROVISÓRIO (Regra 12): tarifas públicas do Asaas para cartão de crédito,
+// a confirmar com o contrato da conta. Substituível — só esta tabela muda.
+// O caso Wanderson (R$ 1.990 em 4×, cobrado R$ 2.062,44 pelo painel) confere com 2–6×.
+export const TARIFA_CARTAO_ASAAS: ReadonlyArray<{ ate: number; percentual: number; fixaCentavos: number }> = [
+  { ate: 1, percentual: 2.99, fixaCentavos: 49 },
+  { ate: 6, percentual: 3.49, fixaCentavos: 49 },
+  { ate: 12, percentual: 3.99, fixaCentavos: 49 },
+];
+
+export interface CobrancaCartaoEntrada {
+  parcelas: number;
+  total: number; // centavos cobrados do cliente (o que vai em totalValue)
+  valorParcela: number; // centavos de cada parcela (a última absorve o arredondamento)
+  ultimaParcela: number;
+  acrescimo: number; // total − entrada
+}
+
+export function cobrancaCartaoEntrada(entradaCentavos: number, parcelas: number): CobrancaCartaoEntrada {
+  if (!Number.isInteger(parcelas) || parcelas < 1 || parcelas > MAX_PARCELAS_CARTAO_ENTRADA) {
+    throw new Error(`Parcelas do cartão fora de 1 a ${MAX_PARCELAS_CARTAO_ENTRADA}: ${parcelas}`);
+  }
+  const faixa = TARIFA_CARTAO_ASAAS.find((t) => parcelas <= t.ate)!;
+  const total = Math.ceil((entradaCentavos + faixa.fixaCentavos) / (1 - faixa.percentual / 100));
+  const valorParcela = Math.floor(total / parcelas);
+  return { parcelas, total, valorParcela, ultimaParcela: total - valorParcela * (parcelas - 1), acrescimo: total - entradaCentavos };
+}

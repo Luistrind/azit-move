@@ -88,7 +88,7 @@ describe('EntradaPagaForaService (doc 02 §4-A.3)', () => {
       contratoId: 'ct-1', asaasPaymentId: 'pay_1', asaasParcelamentoId: 'inst_1', parcela: 1, totalParcelas: 4,
       valor: '515.61', valorLiquido: '498.10', situacao: 'CONFIRMADO', registradoPor: 'u-1',
     });
-    expect(db.contratoCredito.update).toHaveBeenCalledWith({ where: { id: 'ct-1' }, data: { entradaCobrancaAsaasId: 'pay_1' } });
+    expect(db.contratoCredito.update).toHaveBeenCalledWith({ where: { id: 'ct-1' }, data: expect.objectContaining({ entradaCobrancaAsaasId: 'pay_1', entradaCartaoParcelamentoId: null }) });
     expect(db.logAuditoria.create.mock.calls[0][0].data).toMatchObject({ acao: 'entrada_paga_fora_registrada', depois: { totalPago: 206244, acrescimoCartao: 7244 } });
     expect(formalizacao.ativarPacotePorPagamento).toHaveBeenCalledWith('ct-1', '2026-11-26', { valorRecebido: 206244, pagamentoId: 'pay_1' });
     expect(r).toMatchObject({ status: 'ativo', totalPago: 206244, acrescimo: 7244, parcelas: 4 });
@@ -129,5 +129,47 @@ describe('EntradaPagaForaService (doc 02 §4-A.3)', () => {
     expect(await service.eventoDoAsaas('pay_2', 'PAYMENT_CHARGEBACK_REQUESTED', null)).toEqual({ resultado: 'estornado' });
     expect(notificacao.emitir).toHaveBeenCalledWith(expect.objectContaining({ tipo: 'FALHA', area: 'CARTEIRA_COBRANCA' }));
     expect(await service.eventoDoAsaas('pay_2', 'PAYMENT_UPDATED', null)).toEqual({ resultado: 'ignorado' });
+  });
+});
+
+// Entrada cobrada no CARTÃO pelo sistema (doc 02 §4-A.3, decisão Luís 14/12):
+// ativa na aprovação do cartão, pelo total do parcelamento.
+describe('EntradaPagaForaService.ativarPorCartaoDoSistema (14/12)', () => {
+  function montarSistema(status: string[], extra: { entradaPagaEm?: Date | null; jaTem?: number } = {}) {
+    const m = montar();
+    m.db.contratoCredito.findFirst.mockResolvedValue({
+      id: 'ct-1', numero: '2026120004', valorEntrada: new Prisma.Decimal('1990'), entradaParcelada: false,
+      entradaPagaEm: extra.entradaPagaEm ?? null, entradaCartaoParcelamentoId: 'inst_1',
+    });
+    Object.assign(m.recebimentoCartao, { count: jest.fn().mockResolvedValue(extra.jaTem ?? 0), createMany: jest.fn().mockResolvedValue({ count: 4 }) });
+    Object.assign(m.leitura, { listarCobrancasDoParcelamento: jest.fn().mockResolvedValue(parcelasCartao().map((p, i) => ({ ...p, status: status[i] }))) });
+    return m as typeof m & { recebimentoCartao: { count: jest.Mock; createMany: jest.Mock } };
+  }
+
+  it('todas confirmadas: recebimentos criados e contrato ativado pelo total do parcelamento', async () => {
+    const { service, recebimentoCartao, formalizacao } = montarSistema(['CONFIRMED', 'CONFIRMED', 'CONFIRMED', 'CONFIRMED']);
+    const r = await service.ativarPorCartaoDoSistema('ct-1', 'inst_1');
+    expect(recebimentoCartao.createMany).toHaveBeenCalledWith(expect.objectContaining({ skipDuplicates: true }));
+    expect(recebimentoCartao.createMany.mock.calls[0][0].data).toHaveLength(4);
+    expect(formalizacao.ativarPacotePorPagamento).toHaveBeenCalledWith('ct-1', '2026-11-26', { valorRecebido: 206244, pagamentoId: 'pay_1' });
+    expect(r).toMatchObject({ status: 'ativo', acrescimo: 7244 });
+  });
+
+  it('parcela ainda sem confirmação: espera o próximo aviso (não é entrada a menor)', async () => {
+    const { service, formalizacao } = montarSistema(['CONFIRMED', 'PENDING', 'PENDING', 'PENDING']);
+    expect(await service.ativarPorCartaoDoSistema('ct-1', 'inst_1')).toEqual({ status: 'aguardando_parcelas' });
+    expect(formalizacao.ativarPacotePorPagamento).not.toHaveBeenCalled();
+  });
+
+  it('avisos das outras parcelas depois de ativado não repetem nada', async () => {
+    const { service, formalizacao } = montarSistema(['CONFIRMED', 'CONFIRMED', 'CONFIRMED', 'CONFIRMED'], { entradaPagaEm: new Date(), jaTem: 4 });
+    expect(await service.ativarPorCartaoDoSistema('ct-1', 'inst_1')).toEqual({ status: 'ja_ativo' });
+    expect(formalizacao.ativarPacotePorPagamento).not.toHaveBeenCalled();
+  });
+
+  it('aviso de outro parcelamento (cobrança trocada) é ignorado', async () => {
+    const { service, formalizacao } = montarSistema(['CONFIRMED', 'CONFIRMED', 'CONFIRMED', 'CONFIRMED']);
+    expect(await service.ativarPorCartaoDoSistema('ct-1', 'inst_velho')).toEqual({ status: 'parcelamento_de_outra_cobranca' });
+    expect(formalizacao.ativarPacotePorPagamento).not.toHaveBeenCalled();
   });
 });

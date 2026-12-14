@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { agruparComprasAsaas, avaliarEntradaPagaFora, PagamentoAsaasDaEntrada, situacaoParcelaCartao } from './entrada-paga-fora';
+import {
+  agruparComprasAsaas,
+  avaliarEntradaPagaFora,
+  cobrancaCartaoEntrada,
+  MAX_PARCELAS_CARTAO_ENTRADA,
+  PagamentoAsaasDaEntrada,
+  situacaoParcelaCartao,
+  TARIFA_CARTAO_ASAAS,
+} from './entrada-paga-fora';
 
 // Caso real que originou a regra (Wanderson, 10/12/2026): entrada de R$ 1.990
 // paga em 26/11 no cartão, 4 × R$ 515,61 = R$ 2.062,44.
@@ -79,5 +87,30 @@ describe('entrada paga fora da cobrança do sistema (doc 02 §4-A.3)', () => {
     expect(situacaoParcelaCartao('RECEIVED')).toBe('creditado');
     expect(situacaoParcelaCartao('REFUNDED')).toBe('estornado');
     expect(situacaoParcelaCartao('CHARGEBACK_DISPUTE')).toBe('estornado');
+  });
+});
+
+describe('cobrancaCartaoEntrada (doc 02 §4-A.3, 14/12)', () => {
+  it('caso Wanderson: R$ 1.990 em 4× fica a centavos do que o painel do Asaas cobrou (R$ 2.062,44)', () => {
+    const c = cobrancaCartaoEntrada(199000, 4);
+    expect(c.total).toBe(206248); // arredonda para cima: a Azit nunca recebe menos que a entrada
+    expect(Math.abs(c.total - 206244)).toBeLessThanOrEqual(5);
+    expect(c.acrescimo).toBe(7248);
+    expect(c.valorParcela * 3 + c.ultimaParcela).toBe(c.total);
+  });
+
+  it('o líquido depois da tarifa cobre a entrada em todas as faixas', () => {
+    for (let n = 1; n <= MAX_PARCELAS_CARTAO_ENTRADA; n++) {
+      const c = cobrancaCartaoEntrada(199000, n);
+      const faixa = TARIFA_CARTAO_ASAAS.find((t) => n <= t.ate)!;
+      const liquido = c.total - (c.total * faixa.percentual) / 100 - faixa.fixaCentavos;
+      expect(liquido).toBeGreaterThanOrEqual(199000);
+      expect(liquido - 199000).toBeLessThan(1);
+    }
+  });
+
+  it('recusa parcelas fora de 1 a 12', () => {
+    expect(() => cobrancaCartaoEntrada(199000, 0)).toThrow();
+    expect(() => cobrancaCartaoEntrada(199000, 13)).toThrow();
   });
 });

@@ -10,6 +10,7 @@ import { PropostaService } from './proposta.service';
 import { FormalizacaoService } from './formalizacao.service';
 import { EntradaPagaForaService } from './entrada-paga-fora.service';
 import { z } from 'zod';
+import { MAX_PARCELAS_CARTAO_ENTRADA } from '@azit/utils';
 import { criarLeadSchema, CriarLeadDto } from './dto/lead.dto';
 import {
   criarSimulacaoSchema,
@@ -308,8 +309,12 @@ export class FunilController {
   // --- 7.11 Ativação (cobrança da entrada; exige assinaturas) ---
   @Post('contratos/:id/ativar')
   @HttpCode(200)
-  ativar(@Param('id') id: string) {
-    return this.formalizacao.ativar(id);
+  ativar(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(z.object({ forma: z.enum(['PIX', 'CARTAO']).optional(), parcelas: z.number().int().min(1).max(MAX_PARCELAS_CARTAO_ENTRADA).optional() }).optional()))
+    dto?: { forma?: 'PIX' | 'CARTAO'; parcelas?: number },
+  ) {
+    return this.formalizacao.ativar(id, dto ?? {});
   }
 
   // --- Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, Luís 10/12) ---

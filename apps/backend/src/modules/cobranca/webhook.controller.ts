@@ -112,10 +112,11 @@ export class WebhookController {
     // campo também em cobrança comum paga por Pix. A identificação pelo id do Pix
     // é só para dinheiro que chegou SEM referência nenhuma (QR estático do Pix sob
     // demanda). Antes, o id do QR vinha primeiro e a fatura nunca era baixada.
-    // Parcela de entrada paga no CARTÃO fora do sistema (doc 02 §4-A.3, 10/12):
-    // a cobrança foi feita à mão no Asaas (sem referência nossa) e o operador a
-    // ligou ao contrato. Crédito, estorno e chargeback vão para a fila.
-    if (pg?.id && !ref) {
+    // Parcela de entrada paga no CARTÃO (doc 02 §4-A.3): feita à mão no Asaas e
+    // ligada ao contrato pelo operador (10/12, sem referência) ou cobrada pelo
+    // sistema (14/12, referência ativacao:) depois de ativado. Crédito, estorno e
+    // chargeback vão para a fila.
+    if (pg?.id && (!ref || ref.startsWith('ativacao:'))) {
       const cartao = await this.prisma.db.recebimentoCartao.findUnique({ where: { asaasPaymentId: pg.id }, select: { id: true } });
       if (cartao) {
         await this.filaAtivacao.add('cartao-evento', {
@@ -205,6 +206,9 @@ export class WebhookController {
         contratoId: ref.slice('ativacao:'.length),
         paymentDate: pg.paymentDate ?? pg.dueDate ?? '',
         ...recebidoNoGateway,
+        // Entrada no cartão parcelado (14/12): quem efetiva lê o parcelamento
+        // inteiro — o valor deste aviso é só uma parcela.
+        ...(pg.installment ? { parcelamentoId: pg.installment } : {}),
       });
       return { received: true };
     }
@@ -213,6 +217,11 @@ export class WebhookController {
     // retry — o contrato ficava mudo em AGUARDANDO_PAGAMENTO_INICIAL. Agora a
     // carteira é alertada para reemitir ou cancelar (a expiração automática do
     // estado é decisão de domínio pendente — Bloco B da auditoria).
+    // No cartão parcelado só a 1ª parcela conta: as seguintes vencem nos meses
+    // depois e não são "entrada vencida".
+    if (dto.event === 'PAYMENT_OVERDUE' && ref.startsWith('ativacao:') && (pg.installmentNumber ?? 1) > 1) {
+      return { received: true };
+    }
     if (dto.event === 'PAYMENT_OVERDUE' && ref.startsWith('ativacao:')) {
       await this.filaAtivacao.add('entrada-vencida', { contratoId: ref.slice('ativacao:'.length) });
       return { received: true };

@@ -62,7 +62,7 @@ export class EntradaPagaForaService {
       select: {
         id: true, numero: true, status: true, propostaPacoteId: true, ativoId: true,
         assinaturaTitularEm: true, assinaturaAzitEm: true,
-        valorEntrada: true, entradaParcelada: true, entradaPagaEm: true, entradaCobrancaAsaasId: true,
+        valorEntrada: true, entradaParcelada: true, entradaPagaEm: true, entradaCobrancaAsaasId: true, entradaCartaoParcelamentoId: true,
         conta: { select: { titular: { select: { cpfCnpj: true, nome: true } } } },
       },
     });
@@ -153,7 +153,10 @@ export class EntradaPagaForaService {
           mensagem: 'A cobrança da entrada gerada pelo sistema também foi paga — são dois pagamentos. Trate com a Carteira antes de registrar.',
         });
       }
-      if (lida && !lida.deleted && !(await this.asaas.removerCobranca(cobrancaAntiga))) {
+      const removida = contrato.entradaCartaoParcelamentoId
+        ? await this.asaas.removerParcelamento(contrato.entradaCartaoParcelamentoId)
+        : await this.asaas.removerCobranca(cobrancaAntiga);
+      if (lida && !lida.deleted && !removida) {
         throw new UnprocessableEntityException({
           erro: 'cobranca_nao_removida',
           mensagem: 'Não consegui remover no Asaas a cobrança da entrada que o sistema tinha gerado. Tente de novo em instantes.',
@@ -163,28 +166,14 @@ export class EntradaPagaForaService {
 
     const primeira = compra.parcelas[0];
     await this.prisma.db.$transaction(async (tx) => {
-      for (const p of compra.parcelas) {
-        await tx.recebimentoCartao.create({
-          data: {
-            contratoId: contrato.id,
-            asaasPaymentId: p.pagamentoId,
-            asaasParcelamentoId: compra.parcelamento ? compra.chave : null,
-            parcela: p.numero,
-            totalParcelas: compra.parcelas.length,
-            forma: compra.forma,
-            valor: centavosParaReaisString(p.valor),
-            valorLiquido: p.valorLiquido === null ? null : centavosParaReaisString(p.valorLiquido),
-            previsaoCredito: p.previsaoCredito ? inicioDiaUTC(p.previsaoCredito) : null,
-            situacao: SITUACAO_DB[p.situacao],
-            creditadoEm: p.creditadoEm ? inicioDiaUTC(p.creditadoEm) : null,
-            descricaoAsaas: compra.descricao,
-            registradoPor: usuarioId,
-          },
-        });
-      }
+      for (const data of this.recebimentosDaCompra(contrato.id, compra, usuarioId)) await tx.recebimentoCartao.create({ data });
       // A entrada passa a apontar para a compra: o lançamento ENTRADA_CONTRATO
-      // do dia zero leva este id (rastreio até o Asaas).
-      await tx.contratoCredito.update({ where: { id: contrato.id }, data: { entradaCobrancaAsaasId: primeira.pagamentoId } });
+      // do dia zero leva este id (rastreio até o Asaas). A cobrança do sistema
+      // (Pix ou cartão) que existia já saiu do Asaas acima.
+      await tx.contratoCredito.update({
+        where: { id: contrato.id },
+        data: { entradaCobrancaAsaasId: primeira.pagamentoId, entradaLinkPagamento: null, entradaCartaoParcelas: null, entradaCartaoTotal: null, entradaCartaoParcelamentoId: null },
+      });
       await tx.logAuditoria.create({
         data: {
           usuarioId,
@@ -225,13 +214,117 @@ export class EntradaPagaForaService {
     return { ...r, compra: compra.chave, totalPago: compra.total, acrescimo: compra.acrescimo, parcelas: compra.parcelas.length };
   }
 
+  // Um recebimento de cartão por parcela da compra.
+  private recebimentosDaCompra(contratoId: string, compra: CompraAsaas, usuarioId: string | null): Prisma.RecebimentoCartaoUncheckedCreateInput[] {
+    return compra.parcelas.map((p) => ({
+      contratoId,
+      asaasPaymentId: p.pagamentoId,
+      asaasParcelamentoId: compra.parcelamento ? compra.chave : null,
+      parcela: p.numero,
+      totalParcelas: compra.parcelas.length,
+      forma: compra.forma,
+      valor: centavosParaReaisString(p.valor),
+      valorLiquido: p.valorLiquido === null ? null : centavosParaReaisString(p.valorLiquido),
+      previsaoCredito: p.previsaoCredito ? inicioDiaUTC(p.previsaoCredito) : null,
+      situacao: SITUACAO_DB[p.situacao],
+      creditadoEm: p.creditadoEm ? inicioDiaUTC(p.creditadoEm) : null,
+      descricaoAsaas: compra.descricao,
+      registradoPor: usuarioId,
+    }));
+  }
+
   // Ativação falhou depois de gravar: a compra volta a ficar livre para nova
   // tentativa (a cobrança do sistema, se havia, já saiu do Asaas — gera-se outra).
-  private async desfazerRegistro(contratoId: string, compra: CompraAsaas) {
+  // Na entrada cobrada no cartão PELO SISTEMA a cobrança é a dele e fica.
+  private async desfazerRegistro(contratoId: string, compra: CompraAsaas, manterCobranca = false) {
     await this.prisma.db.$transaction(async (tx) => {
       await tx.recebimentoCartao.deleteMany({ where: { contratoId, asaasPaymentId: { in: compra.parcelas.map((p) => p.pagamentoId) } } });
-      await tx.contratoCredito.update({ where: { id: contratoId }, data: { entradaCobrancaAsaasId: null } });
+      if (!manterCobranca) await tx.contratoCredito.update({ where: { id: contratoId }, data: { entradaCobrancaAsaasId: null } });
     });
+  }
+
+  // Entrada cobrada NO CARTÃO pelo sistema (doc 02 §4-A.3, decisão Luís 14/12):
+  // o aviso de confirmação de uma parcela do parcelamento `ativacao:` chega pela
+  // fila. Ativa na APROVAÇÃO do cartão — quando todas as parcelas estão
+  // confirmadas — com a regra da entrada inteira aplicada ao TOTAL; cada parcela
+  // vira recebimento de cartão. Idempotente: avisos das outras parcelas não repetem.
+  async ativarPorCartaoDoSistema(contratoId: string, parcelamentoId: string) {
+    const contrato = await this.prisma.db.contratoCredito.findFirst({
+      where: { id: contratoId, deletedAt: null },
+      select: { id: true, numero: true, valorEntrada: true, entradaParcelada: true, entradaPagaEm: true, entradaCartaoParcelamentoId: true },
+    });
+    if (!contrato) return { status: 'contrato_inexistente' };
+    if (contrato.entradaCartaoParcelamentoId && contrato.entradaCartaoParcelamentoId !== parcelamentoId) {
+      this.logger.warn(`ativacao ${contrato.numero}: aviso do parcelamento ${parcelamentoId}, mas a entrada é o ${contrato.entradaCartaoParcelamentoId} — ignorado`);
+      return { status: 'parcelamento_de_outra_cobranca' };
+    }
+    const jaTem = await this.prisma.db.recebimentoCartao.count({ where: { contratoId: contrato.id } });
+    if (contrato.entradaPagaEm && jaTem > 0) return { status: 'ja_ativo' };
+
+    const pagamentos = (await this.leitura.listarCobrancasDoParcelamento(parcelamentoId)) as unknown as PagamentoAsaasDaEntrada[];
+    const compra = agruparComprasAsaas(pagamentos, new Set()).find((c) => c.chave === parcelamentoId);
+    if (!compra) return { status: 'aguardando_parcelas' };
+    // Ainda há parcela sem confirmação: espera o próximo aviso (o cartão confirma
+    // todas juntas; o Asaas manda um aviso por parcela).
+    if (compra.parcelas.some((p) => !cobrancaAsaasPaga(p.statusAsaas) && situacaoParcelaCartao(p.statusAsaas) !== 'estornado')) {
+      return { status: 'aguardando_parcelas' };
+    }
+    const entradaCobrada = entradaAVista(cent(contrato.valorEntrada), contrato.entradaParcelada);
+    const avaliacao = avaliarEntradaPagaFora(compra, entradaCobrada);
+    const primeira = compra.parcelas[0];
+    const pagoEm = compra.pagoEm ?? dataHojeBrasil();
+
+    // Contrato já ativo (ex.: aviso perdido e ativação por outro caminho): só
+    // passa a acompanhar as parcelas.
+    if (contrato.entradaPagaEm) {
+      await this.prisma.db.recebimentoCartao.createMany({ data: this.recebimentosDaCompra(contrato.id, compra, null), skipDuplicates: true });
+      return { status: 'ja_ativo' };
+    }
+    // Parcela estornada antes de ativar: nada ativa e a Carteira é avisada.
+    if (compra.parcelas.some((p) => p.situacao === 'estornado')) {
+      await this.notificacao.emitir({
+        titulo: `Entrada no cartão estornada — contrato ${contrato.numero}`,
+        corpo: 'Uma parcela do cartão da entrada foi estornada ou contestada antes da ativação. O contrato não foi ativado; confira no Asaas.',
+        rota: `/contratos/${contrato.id}`,
+        tipo: 'FALHA',
+        area: 'CARTEIRA_COBRANCA',
+      });
+      return { status: 'estornado' };
+    }
+    // Abaixo da entrada: o caminho de sempre registra e avisa (nada ativa).
+    if (!avaliacao.valida) {
+      return this.formalizacao.ativarPacotePorPagamento(contrato.id, pagoEm, { valorRecebido: compra.total, pagamentoId: primeira.pagamentoId });
+    }
+
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.recebimentoCartao.createMany({ data: this.recebimentosDaCompra(contrato.id, compra, null), skipDuplicates: true });
+      await tx.logAuditoria.create({
+        data: {
+          usuarioId: null,
+          acao: 'entrada_cartao_confirmada',
+          entidade: 'contrato_credito',
+          entidadeId: contrato.id,
+          depois: {
+            parcelamento: parcelamentoId,
+            pagoEm,
+            totalPago: compra.total,
+            entradaCobrada,
+            acrescimoCartao: avaliacao.acrescimo,
+            parcelas: compra.parcelas.map((p) => ({ id: p.pagamentoId, numero: p.numero, valor: p.valor, status: p.statusAsaas })),
+          },
+        },
+      });
+    });
+    let r: Awaited<ReturnType<FormalizacaoService['ativarPacotePorPagamento']>>;
+    try {
+      r = await this.formalizacao.ativarPacotePorPagamento(contrato.id, pagoEm, { valorRecebido: compra.total, pagamentoId: primeira.pagamentoId });
+    } catch (e) {
+      await this.desfazerRegistro(contrato.id, compra, true);
+      throw e;
+    }
+    if (r.status !== 'ativo') await this.desfazerRegistro(contrato.id, compra, true);
+    else this.logger.log(`Entrada no cartão confirmada — contrato ${contrato.numero}, ${compra.parcelas.length}× (total ${compra.total}c)`);
+    return { ...r, totalPago: compra.total, acrescimo: avaliacao.acrescimo };
   }
 
   // Recebimentos de cartão do contrato, com o resumo para a tela.

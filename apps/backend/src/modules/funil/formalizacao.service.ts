@@ -18,6 +18,7 @@ import {
   DIAS_POR_PERIODO,
   entradaAVista,
   valorGlobalContrato,
+  cobrancaCartaoEntrada,
 } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { motivoPreparacaoPendente, preparacaoAbertaDo } from '../ativo/preparacao.regras';
@@ -527,6 +528,7 @@ export class FormalizacaoService {
       select: {
         id: true, numero: true, status: true, valorEntrada: true, entradaParcelada: true,
         assinaturaTitularEm: true, assinaturaAzitEm: true, cronogramaGeradoEm: true,
+        entradaLinkPagamento: true, entradaCartaoParcelas: true, entradaCartaoTotal: true,
         itensContratados: { where: { natureza: 'PARCELADO' }, select: { descricao: true }, take: 1 },
       },
       orderBy: { createdAt: 'asc' },
@@ -551,6 +553,14 @@ export class FormalizacaoService {
         assinadoAzit: !!c.assinaturaAzitEm,
         ambasAssinaturas: !!c.assinaturaTitularEm && !!c.assinaturaAzitEm,
         cronogramaGerado: !!c.cronogramaGeradoEm,
+        // Cobrança da entrada emitida (doc 02 §4-A.3, 14/12): link do Asaas e, no
+        // cartão, nº de parcelas e total com o acréscimo do cartão.
+        entradaCobranca: {
+          link: c.entradaLinkPagamento ?? null,
+          forma: c.entradaCartaoParcelas ? ('cartao' as const) : ('pix' as const),
+          parcelas: c.entradaCartaoParcelas ?? null,
+          total: c.entradaCartaoTotal == null ? null : cent(c.entradaCartaoTotal),
+        },
       };
     });
     const ancora = lista.find((c) => c.ancora) ?? lista[0] ?? null;
@@ -560,6 +570,7 @@ export class FormalizacaoService {
       entrada: ancora?.entrada ?? 0,
       entradaAVista: ancora?.entradaAVista ?? 0,
       entradaParcelada: ancora?.entradaParcelada ?? false,
+      entradaCobranca: ancora?.entradaCobranca ?? null,
       contratos: lista,
       contratosCancelados: cancelados.map((c) => ({ id: c.id, numero: c.numero, canceladoEm: c.dataEncerramento?.toISOString() ?? null })),
       todasAssinaturas: lista.length > 0 && lista.every((c) => c.ambasAssinaturas),
@@ -572,7 +583,9 @@ export class FormalizacaoService {
 
   // 7.11 — Ativação: cria a cobrança da entrada (Asaas) e marca aguardando pagamento.
   // Exige as duas assinaturas (titular + Azit).
-  async ativar(contratoId: string) {
+  // Forma da cobrança da entrada (doc 02 §4-A.3, 14/12): Pix (padrão) ou cartão
+  // de crédito em 1× a 12×, com o acréscimo do cartão pago pelo cliente.
+  async ativar(contratoId: string, forma: { forma?: 'PIX' | 'CARTAO'; parcelas?: number } = {}) {
     const contrato = await this.prisma.db.contratoCredito.findFirst({
       where: { id: contratoId },
       include: { conta: { include: { titular: { select: { id: true, nome: true, cpfCnpj: true, email: true, whatsapp: true, asaasCustomerId: true } } } } },
@@ -610,24 +623,54 @@ export class FormalizacaoService {
       contrato.dataPrevistaAtivacao && contrato.dataPrevistaAtivacao.getTime() > Date.now() - DIA_MS
         ? contrato.dataPrevistaAtivacao
         : new Date(Date.now() + 3 * DIA_MS);
+    // Cartão (doc 02 §4-A.3, 14/12): o total leva o acréscimo do cartão, para a
+    // Azit receber a entrada cheia líquida da tarifa (a conta mora em @azit/utils).
+    const cartao = forma.forma === 'CARTAO' ? cobrancaCartaoEntrada(valorAVista, forma.parcelas ?? 1) : null;
+
+    // Trocar a forma de pagamento: a cobrança anterior da entrada sai do Asaas
+    // antes de nascer a nova — o cliente nunca fica com duas para pagar. Se o
+    // Asaas recusa (ex.: já paga/confirmada), nada muda.
+    if (contrato.entradaCobrancaAsaasId) {
+      const removida = contrato.entradaCartaoParcelamentoId
+        ? await this.asaas.removerParcelamento(contrato.entradaCartaoParcelamentoId)
+        : await this.asaas.removerCobranca(contrato.entradaCobrancaAsaasId);
+      if (!removida) {
+        throw new UnprocessableEntityException({
+          erro: 'cobranca_anterior_nao_removida',
+          mensagem: 'Não consegui remover no Asaas a cobrança da entrada anterior (ela pode já estar paga). Confira no Asaas antes de gerar outra.',
+        });
+      }
+    }
+
     const cobranca = await this.asaas.criarCobranca({
       externalReference: `ativacao:${contrato.id}`,
-      valor: valorAVista,
+      valor: cartao ? cartao.total : valorAVista,
       vencimento: vencimentoEntrada,
-      descricao: `Entrada do contrato ${contrato.numero}${contrato.entradaParcelada ? ' (à vista 60%)' : ''}`,
+      descricao: `Entrada do contrato ${contrato.numero}${contrato.entradaParcelada ? ' (à vista 60%)' : ''}${cartao ? ` — cartão em ${cartao.parcelas}×` : ''}`,
       customerId,
-      multaPct: Number(contrato.taxaMultaAtraso.toString()),
-      jurosPct: Number(contrato.taxaJurosAtraso.toString()),
+      ...(cartao
+        ? { formaPagamento: 'CREDIT_CARD' as const, parcelas: cartao.parcelas }
+        : { multaPct: Number(contrato.taxaMultaAtraso.toString()), jurosPct: Number(contrato.taxaJurosAtraso.toString()) }),
     });
     await this.prisma.db.contratoCredito.update({
       where: { id: contrato.id },
       // Guarda o id da cobrança: a materialização da entrada no dia zero amarra a
-      // fatura interna a esta cobrança do Asaas (doc 02 §4-A.3, 2026-08-16).
-      data: { status: 'AGUARDANDO_PAGAMENTO_INICIAL', entradaCobrancaAsaasId: cobranca.id },
+      // fatura interna a esta cobrança do Asaas (doc 02 §4-A.3, 2026-08-16). No
+      // cartão parcelado é a 1ª parcela; o parcelamento fica ao lado.
+      data: {
+        status: 'AGUARDANDO_PAGAMENTO_INICIAL',
+        entradaCobrancaAsaasId: cobranca.id,
+        entradaLinkPagamento: cobranca.invoiceUrl ?? null,
+        entradaCartaoParcelas: cartao ? cartao.parcelas : null,
+        entradaCartaoTotal: cartao ? centavosParaReaisString(cartao.total) : null,
+        entradaCartaoParcelamentoId: cobranca.parcelamentoId ?? null,
+      },
     });
     await this.notificacao.emitir({
       titulo: `Cobrança da entrada gerada — contrato ${contrato.numero}`,
-      corpo: `R$ ${centavosParaReaisString(valorAVista)} com vencimento em ${formatarDiaBR(vencimentoEntrada)}. O pagamento ativa o contrato automaticamente.`,
+      corpo: cartao
+        ? `Cartão em ${cartao.parcelas}× — R$ ${centavosParaReaisString(cartao.total)} (entrada de R$ ${centavosParaReaisString(valorAVista)} + acréscimo do cartão). A aprovação do cartão ativa o contrato automaticamente.`
+        : `R$ ${centavosParaReaisString(valorAVista)} com vencimento em ${formatarDiaBR(vencimentoEntrada)}. O pagamento ativa o contrato automaticamente.`,
       rota: `/contratos/${contrato.id}`,
       tipo: 'DINHEIRO',
       area: 'COMERCIAL',
@@ -639,7 +682,8 @@ export class FormalizacaoService {
       entrada: valorEntrada,
       entradaAVista: valorAVista,
       entradaParcelada: contrato.entradaParcelada,
-      cobranca: { id: cobranca.id, valor: cobranca.value, simulada: cobranca.simulada },
+      cobranca: { id: cobranca.id, valor: cobranca.value, simulada: cobranca.simulada, link: cobranca.invoiceUrl ?? null },
+      cartao,
     };
   }
 

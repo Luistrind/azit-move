@@ -1200,6 +1200,13 @@ model ContratoCredito {
   // Materializacao da entrada (doc 02 sec.4-A.3, 2026-08-16): a cobranca no Asaas
   // e o pagamento viram registro INTERNO — Regra 1 (Asaas executa, Azit controla).
   entradaCobrancaAsaasId String? // id da cobranca da entrada no Asaas
+  // Entrada cobrada no CARTÃO pelo sistema (doc 02 §4-A.3, 14/12): parcelamento do
+  // Asaas, nº de parcelas e total com o acréscimo do cartão (pago pelo cliente).
+  // Nulos = Pix. O link é a página de pagamento do Asaas (Pix ou cartão).
+  entradaLinkPagamento         String?
+  entradaCartaoParcelas        Int?
+  entradaCartaoTotal           Decimal? @db.Decimal(12, 2)
+  entradaCartaoParcelamentoId  String?
   entradaPagaEm          DateTime? // dia zero: quando a entrada foi paga
   valorEntradaPago       Decimal?  @db.Decimal(12, 2) // 60% quando parcelada
   modalidade           ModalidadeContrato    @default(ASSINATURA) // ASSINATURA (veículo) | COMPRA_PARCELADA (crédito de manutenção — Doc 2 §4.7-A)

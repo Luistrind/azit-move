@@ -220,6 +220,20 @@ A ativação é disparada pelo **pagamento da primeira cobrança da entrada**. S
 
 > A entrada é a **primeira Fatura** do contrato (não uma cobrança à parte). Intermediárias (até 40%) entram como itens das faturas seguintes. No Asaas, só essa primeira é avulsa; as demais são cobradas com o cliente já cadastrado.
 
+### Entrada no cartão de crédito (doc 02 §4-A.3, decisão Luís 14/12/2026)
+
+`POST /api/v1/contratos/:id/ativar` aceita o corpo opcional `{ forma?: 'PIX' | 'CARTAO', parcelas?: 1..12 }` (sem corpo = Pix).
+No cartão, o total é `cobrancaCartaoEntrada(entrada, parcelas)` de `@azit/utils` (entrada + acréscimo do cartão, pago
+pelo cliente) e a cobrança é um parcelamento do Asaas (`installmentCount` + `totalValue`, referência `ativacao:<id>`).
+Chamar de novo com a cobrança já emitida **troca a forma**: a anterior (cobrança ou parcelamento) sai do Asaas antes;
+se o Asaas recusa, 422 `cobranca_anterior_nao_removida`. Resposta: `{ ..., cobranca: { id, valor, simulada, link }, cartao }`.
+`GET /propostas/:id/status-pacote` traz `entradaCobranca: { link, forma: 'pix'|'cartao', parcelas, total }`.
+
+**Webhook:** confirmação de parcela com `installment` e referência `ativacao:` vai para a fila com `parcelamentoId`; o
+worker lê o parcelamento inteiro e ativa quando todas as parcelas estão confirmadas, com a entrada inteira conferida
+pelo total; cada parcela vira `RecebimentoCartao`. Avisos seguintes (crédito, estorno, chargeback) seguem como
+`cartao-evento`. Parcela 2+ vencida não é entrada vencida.
+
 ### Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, 10/12/2026)
 
 Para a entrada que o cliente já pagou no Asaas por uma cobrança feita à mão (ex.: cartão em 4×).

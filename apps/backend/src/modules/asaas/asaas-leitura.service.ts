@@ -55,6 +55,7 @@ export interface CobrancaAsaasLida {
   invoiceUrl?: string | null;
   deleted?: boolean;
   externalReference?: string | null;
+  installment?: string | null; // cartão parcelado: id do parcelamento
   dateCreated?: string;
   [k: string]: unknown;
 }
@@ -204,6 +205,12 @@ export class AsaasLeituraService {
       if (e instanceof AsaasHttpError && e.status === 404) return null;
       throw e;
     }
+  }
+
+  // As parcelas de um parcelamento (entrada no cartão, doc 02 §4-A.3, 14/12).
+  async listarCobrancasDoParcelamento(parcelamentoId: string): Promise<CobrancaAsaasLida[]> {
+    if (this.simulado) return BASE_SIMULADA.cobrancas.filter((c) => c.installment === parcelamentoId);
+    return this.todasAsPaginas<CobrancaAsaasLida>(`/payments?installment=${parcelamentoId}`);
   }
 
   async listarCobrancas(customerId: string): Promise<CobrancaAsaasLida[]> {

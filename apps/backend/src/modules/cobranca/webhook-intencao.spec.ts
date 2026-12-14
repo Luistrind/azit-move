@@ -197,3 +197,29 @@ describe('WebhookController — parcela de entrada paga no cartão', () => {
     for (const f of Object.values(filas)) expect(f.add).not.toHaveBeenCalled();
   });
 });
+
+// Entrada cobrada no CARTÃO pelo sistema (doc 02 §4-A.3, decisão Luís 14/12).
+describe('WebhookController — entrada no cartão parcelado cobrada pelo sistema', () => {
+  it('confirmação de parcela do parcelamento vai para a ativação com o id do parcelamento', async () => {
+    const { controller, filas } = montar();
+    await controller.asaas(undefined, {
+      event: 'PAYMENT_CONFIRMED',
+      payment: { id: 'pay_1', externalReference: 'ativacao:ct-1', value: 515.62, billingType: 'CREDIT_CARD', installment: 'inst_1', installmentNumber: 1, confirmedDate: '2026-12-14' },
+    });
+    expect(filas.ativacao.add).toHaveBeenCalledWith('ativar', expect.objectContaining({ contratoId: 'ct-1', parcelamentoId: 'inst_1', pagamentoId: 'pay_1' }));
+  });
+
+  it('depois de ativado, o crédito mensal de uma parcela vira cartao-evento', async () => {
+    const { controller, filas, prisma } = montar();
+    prisma.db.recebimentoCartao.findUnique.mockResolvedValue({ id: 'rc-2' });
+    await controller.asaas(undefined, { event: 'PAYMENT_RECEIVED', payment: { id: 'pay_2', externalReference: 'ativacao:ct-1', value: 515.62, creditDate: '2027-01-14' } });
+    expect(filas.ativacao.add).toHaveBeenCalledWith('cartao-evento', expect.objectContaining({ pagamentoId: 'pay_2', evento: 'PAYMENT_RECEIVED', data: '2027-01-14' }));
+  });
+
+  it('parcela 2+ vencida não é "entrada vencida"', async () => {
+    const { controller, filas } = montar();
+    const r = await controller.asaas(undefined, { event: 'PAYMENT_OVERDUE', payment: { id: 'pay_3', externalReference: 'ativacao:ct-1', installment: 'inst_1', installmentNumber: 3 } });
+    expect(r).toEqual({ received: true });
+    expect(filas.ativacao.add).not.toHaveBeenCalled();
+  });
+});
