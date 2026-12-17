@@ -510,7 +510,19 @@ export class AprovacaoDossieService {
       },
     ];
     const conta = titularId ? await this.prisma.db.conta.findFirst({ where: { titularId }, select: { id: true } }) : null;
-    return { ...base, blocos, conta: conta ? await this.contextoConta(conta.id) : null };
+    // Comprometimento com a parcela do carro escolhido (homolog 17/12): o
+    // contrato novo soma à próxima fatura da conta (cliente que já tem contrato).
+    const parcelaNova = aj.valorParcela ?? null;
+    return {
+      ...base,
+      blocos,
+      conta: conta
+        ? await this.contextoConta(conta.id, {
+            frequencia: freq,
+            valorComOperacao: (proxima) => (parcelaNova == null ? null : (proxima ?? 0) + parcelaNova),
+          })
+        : null,
+    };
   }
 
   // --- Contas a pagar -----------------------------------------------------------

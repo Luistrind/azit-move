@@ -391,6 +391,14 @@ function HistoricoRecuperacao({ a, conta, rotuloComprometimento }: { a: Aprovaca
                 {comp.limitePolitica != null ? ` · política até ${pct(comp.limitePolitica)}` : ''}
               </div>
             </div>
+          ) : conta.renda && comp?.atual != null ? (
+            <div>
+              <b className="tabular-nums">{pct(comp.atual)} da renda hoje</b>
+              <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                renda apurada {formatCurrency(conta.renda.apurada)}/mês (análise de {mesAnoBR(conta.renda.analiseEm)})
+                {comp.limitePolitica != null ? ` · política até ${pct(comp.limitePolitica)}` : ''}
+              </div>
+            </div>
           ) : (
             <span style={{ color: 'var(--text-muted)' }}>sem renda apurada em análise de cadastro — não dá para calcular</span>
           )}
@@ -482,7 +490,7 @@ function DossieGenerico({ a }: { a: AprovacaoDossie }) {
       {det?.observacao && <Observacao autor={det.observacao.autor} em={det.observacao.em} texto={det.observacao.texto} vazio="" />}
       {det?.blocos.map((b) => <BlocoGenerico key={b.titulo} b={b} />)}
       {det?.conta ? (
-        <HistoricoRecuperacao a={a} conta={det.conta} rotuloComprometimento="Comprometimento da próxima fatura" />
+        <HistoricoRecuperacao a={a} conta={det.conta} rotuloComprometimento={a.tipoOperacao === 'confirmacao_veiculo' ? 'Comprometimento com a parcela do carro escolhido' : 'Comprometimento da próxima fatura'} />
       ) : a.contexto ? (
         <Trecho titulo="Contexto do titular">
           <div className="grid grid-cols-2 gap-[10px] text-[12.5px] sm:grid-cols-4">
