@@ -3962,6 +3962,71 @@ veículo + conferência do analista + notificação; (6) ativos reservados fora 
 na formalização. Marco de validação: lead sem carro aprovado, carro cadastrado, atribuído,
 conferido e contrato gerado — ponta a ponta em homolog.
 
+### 31.7 Troca do veículo em proposta aprovada (proposta 2026-12-16, aguarda validação do Luís)
+
+> **Contexto.** Pergunta do Luís (16/12): o carro de uma proposta que já passou pela análise e
+> foi aprovada pode ser trocado? Hoje só a proposta da lista de espera (§31.4) recebe carro
+> depois da aprovação; a que nasceu com placa recusa a troca ("Esta proposta já nasceu com um
+> veículo do estoque") e o caminho é uma proposta nova — que refaz cadastro, Camada 1 e análise
+> sem necessidade. Casos típicos: o cliente quer outro carro, o carro foi vendido a outra pessoa,
+> o carro deu problema (mecânica, sinistro, preparação demorada).
+>
+> **Brecha achada na varredura (16/12):** o carro de uma proposta aprovada **não fica
+> reservado**. Ele continua Disponível, aparece em outra simulação e pode ser aprovado para
+> outra pessoa; a formalização não confere se o carro ainda está livre (só se há preparação
+> aberta) e o segundo contrato passaria por cima do primeiro. Ver item 8.
+
+A troca é a **mesma atribuição + conferência do §31.4**, estendida à proposta que nasceu com
+placa. Nada de motor, alçada ou tela paralela.
+
+1. **Quando:** proposta **Aprovada** e **sem contrato gerado**. Com contrato em *Aguardando
+   assinatura* a troca não aparece; o caminho é cancelar o contrato (a proposta volta a
+   Aprovada) e então trocar. Depois de assinado/ativo, troca de carro é **novação** (§7.7b),
+   nunca esta regra.
+2. **Quem pede:** Admin e Operador (os mesmos da atribuição), pelo botão **"Trocar veículo"** no
+   detalhe da proposta. O botão só aparece quando a troca é possível (regra "não mostrar o que
+   não pode"); com conferência pendente aparece "Aguardando conferência da análise".
+3. **Motivo obrigatório**, de uma lista curta: *cliente pediu outro carro* · *carro vendido ou
+   indisponível* · *problema no carro* · *outro* (com texto). Vai para a auditoria e para a
+   conferência.
+4. **O carro novo:** escolhido entre os ativos que podem ser oferecidos (Disponível ou Em
+   preparação, com o alerta do §25.8), nunca um Reservado nem um Em contrato. Ao escolher, ele
+   vira **Reservado** para esta proposta (§31.4 item 2) e o carro anterior é **solto** — volta a
+   Disponível, ou a Em preparação se o checklist estiver aberto (`statusAoSoltarReserva`).
+5. **Recalcula com o carro novo** pelo mesmo motor, mesmos parâmetros versionados, mesmo
+   prazo/frequência e **mesma entrada em reais**; o resultado vira a proposta de ajuste
+   (`conferenciaVeiculo`) ao lado dos valores aprovados. A proposta **não é sobrescrita** até a
+   conferência — igual ao §31.4 item 3.
+6. **Conferência pela análise** (§31.4 item 4), com o bloco Veículo dos **dois carros** lado a
+   lado (o aprovado e o novo) e a parcela nova contra a aprovada:
+   - **Confirma** → os valores do carro novo entram na proposta, `veiculoConferidoEm` é
+     carimbado e segue para formalizar. Fora de parâmetro → **alçada**, como já existe.
+   - **Devolve** → o carro novo é solto e a proposta **volta ao carro anterior**, com os valores
+     aprovados, se ele ainda puder ser oferecido. Se o anterior já foi para outra pessoa, a
+     proposta fica **sem carro**: o carro aprovado vira a referência (marca, modelo, ano e a
+     FIPE do mês da aprovação) e ela entra na **lista de espera** (§31.3).
+7. **Validade e histórico:** a aprovação continua contando **60 dias** do parecer
+   (`DIAS_VALIDADE_APROVACAO_ESPERA`); vencida, a troca exige nova Camada 1, como no §31.3. Cada
+   troca fica no histórico da proposta (carro anterior → carro novo, motivo, quem pediu, quem
+   conferiu). Quantidade de trocas: livre, cada uma com a sua conferência (padrão provisório,
+   Regra 12). Auditoria: `proposta_veiculo_trocado`, `veiculo_conferido`, `veiculo_devolvido`.
+8. **Fecha a brecha da reserva:** a formalização passa a exigir que o carro da proposta esteja
+   livre — Disponível/Em preparação sem outra proposta, ou Reservado **para ela**. Carro já Em
+   contrato ou reservado por outra proposta bloqueia o "Gerar contrato" com o motivo e oferece
+   "Trocar veículo".
+9. **Avisos:** a Análise recebe a notificação de área "Troca de veículo — conferir" (a mesma da
+   atribuição); o Comercial é avisado da confirmação ou devolução.
+
+**Pendente de decisão (Luís):**
+
+- **(a) Reservar o carro já na aprovação de toda proposta?** A regra acima só reserva na troca e
+  barra na formalização (item 8). Reservar na aprovação impede de vez que dois clientes sejam
+  aprovados para o mesmo carro, mas tira o carro da vitrine enquanto o aprovado não fecha (60
+  dias). Sugestão: reservar na aprovação, com a reserva caindo junto com a validade.
+- **(b) Entrada:** mantida em reais (padrão acima) ou recalculada pelo percentual do carro novo?
+- **(c) Troca com contrato em Aguardando assinatura:** fica como está (cancelar e trocar) ou o
+  sistema faz as duas coisas num passo só?
+
 ---
 
 ## 32. Fatura Azit — página pública da fatura, encargo pela Azit e pagamento parcial (decisão Luís, 2026-11-09/10)
