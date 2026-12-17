@@ -4036,6 +4036,9 @@ conferido e contrato gerado — ponta a ponta em homolog.
 2. **Depois do parecer favorável, a proposta fica "Aguardando confirmação do veículo"** (situação
    calculada, Regra 7: aprovada sem `veiculoConferidoEm`). Sem confirmação, **nenhuma** proposta
    gera contrato — com placa ou por referência.
+   Na liberação o Comercial recebe um aviso: *"Cadastro aprovado — confirme o veículo"* (base
+   com carro, leva à proposta) ou *"Cadastro aprovado — cliente na lista de espera"* (base por
+   referência e sem carro, leva à Lista de espera) — ajuste do homolog de 17/12.
 3. **Confirmar o veículo** (Admin e Operador, no detalhe da proposta e na lista de espera): o
    operador indica o carro que o cliente vai levar — o mesmo da base ou outro do estoque que
    possa ser oferecido (Disponível ou Em preparação, com o alerta do §25.8; nunca Reservado nem

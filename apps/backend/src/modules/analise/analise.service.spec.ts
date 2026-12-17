@@ -71,6 +71,8 @@ function montar(estado: ReturnType<typeof analise>) {
   const participanteUpdates: Record<string, unknown>[] = [];
   const agregados: Record<string, unknown>[] = [];
   const statusMudancas: string[] = [];
+  const avisos: { titulo: string; rota: string }[] = [];
+  const propostaVeiculo: { referenciaId: string | null; ativoId: string | null } = { referenciaId: null, ativoId: 'ativo-1' };
   const prisma = {
     db: {
       analiseCadastro: {
@@ -93,7 +95,11 @@ function montar(estado: ReturnType<typeof analise>) {
         }),
       },
       transicaoAnalise: { create: jest.fn().mockResolvedValue({}) },
-      proposta: { update: jest.fn().mockResolvedValue({}) },
+      proposta: {
+        update: jest.fn().mockResolvedValue({}),
+        findFirst: jest.fn().mockImplementation(() => Promise.resolve(propostaVeiculo)),
+      },
+      notificacao: { create: jest.fn().mockImplementation(({ data }: { data: { titulo: string; rota: string } }) => { avisos.push(data); return Promise.resolve({}); }) },
       logAuditoria: {
         create: jest.fn().mockImplementation(({ data }: { data: { acao: string; depois?: Record<string, unknown> } }) => { auditorias.push(data); return Promise.resolve({}); }),
         findMany: jest.fn().mockResolvedValue([]),
@@ -103,7 +109,7 @@ function montar(estado: ReturnType<typeof analise>) {
   };
   const statusProposta = { sincronizar: jest.fn().mockResolvedValue(null) };
   const service = new AnaliseService(prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, statusProposta as never);
-  return { service, prisma, auditorias, participanteUpdates, agregados, statusMudancas, estado };
+  return { service, prisma, auditorias, participanteUpdates, agregados, statusMudancas, estado, avisos, propostaVeiculo };
 }
 
 describe('AnaliseService — preenchimento pelo sistema (28/10/2026)', () => {
@@ -139,9 +145,19 @@ describe('AnaliseService — preenchimento pelo sistema (28/10/2026)', () => {
   });
 
   it('liberar roda o preenchimento antes do gate e libera o caso Jeferson', async () => {
-    const { service, statusMudancas } = montar(analise());
+    const { service, statusMudancas, avisos } = montar(analise());
     await service.liberar('an-1', 'luis');
     expect(statusMudancas).toContain('LIBERADO_PARA_FORMALIZACAO');
+    // Com carro na proposta: o Comercial confirma o veículo (doc 02 §31.7).
+    expect(avisos).toEqual([expect.objectContaining({ titulo: 'Cadastro aprovado — confirme o veículo', rota: `/propostas/${analise().propostaId}` })]);
+  });
+
+  it('aprovado por modelo de referência e sem carro: o aviso aponta a lista de espera (homolog 17/12)', async () => {
+    const { service, avisos, propostaVeiculo } = montar(analise());
+    propostaVeiculo.referenciaId = 'ref-mobi';
+    propostaVeiculo.ativoId = null;
+    await service.liberar('an-1', 'luis');
+    expect(avisos).toEqual([expect.objectContaining({ titulo: 'Cadastro aprovado — cliente na lista de espera', rota: '/lista-espera' })]);
   });
 
   it('sem "Média 3M" no relatório a renda fica vazia e liberar lista o item que falta', async () => {
