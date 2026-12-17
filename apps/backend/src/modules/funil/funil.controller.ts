@@ -308,10 +308,23 @@ export class FunilController {
   @HttpCode(200)
   ativar(
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(z.object({ forma: z.enum(['PIX', 'CARTAO']).optional(), parcelas: z.number().int().min(1).max(MAX_PARCELAS_CARTAO_ENTRADA).optional() }).optional()))
-    dto?: { forma?: 'PIX' | 'CARTAO'; parcelas?: number },
+    @Body(new ZodValidationPipe(z.object({
+      forma: z.enum(['PIX', 'CARTAO', 'DIVIDIDA']).optional(),
+      parcelas: z.number().int().min(1).max(MAX_PARCELAS_CARTAO_ENTRADA).optional(),
+      // Entrada dividida (doc 02 §4-A.3, 16/12): centavos de face no cartão.
+      valorCartao: z.number().int().positive().optional(),
+    }).optional()))
+    dto?: { forma?: 'PIX' | 'CARTAO' | 'DIVIDIDA'; parcelas?: number; valorCartao?: number },
   ) {
     return this.formalizacao.ativar(id, dto ?? {});
+  }
+
+  // Entrada dividida (doc 02 §4-A.3, 16/12): gera de novo o Pix do restante depois
+  // do cartão aprovado (Pix vencido, ou o Asaas falhou na hora da aprovação).
+  @Post('contratos/:id/entrada/pix-restante')
+  @HttpCode(200)
+  gerarPixRestanteEntrada(@Param('id') id: string) {
+    return this.formalizacao.gerarPixRestanteEntrada(id);
   }
 
   // --- Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, Luís 10/12) ---

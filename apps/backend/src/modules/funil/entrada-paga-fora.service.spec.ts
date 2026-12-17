@@ -190,3 +190,70 @@ describe('EntradaPagaForaService.ativarPorCartaoDoSistema (14/12)', () => {
     expect(formalizacao.ativarPacotePorPagamento).not.toHaveBeenCalled();
   });
 });
+
+// Entrada DIVIDIDA entre cartão e Pix (doc 02 §4-A.3, decisão Luís 16/12): o
+// cartão aprovado NÃO ativa — registra os recebimentos e gera o Pix do restante;
+// quem ativa é o pagamento do Pix.
+describe('EntradaPagaForaService — entrada dividida (16/12)', () => {
+  function montarDividida(opts: { valorCartao?: string; confirmadoEm?: Date | null; trava?: number; pixFalha?: boolean } = {}) {
+    const m = montar();
+    m.db.contratoCredito.findFirst.mockResolvedValue({
+      id: 'ct-1', numero: '2026120004', valorEntrada: new Prisma.Decimal('1990'), entradaParcelada: false,
+      entradaPagaEm: null, entradaCartaoParcelamentoId: 'inst_1', propostaPacoteId: 'p-1',
+      entradaCartaoValor: new Prisma.Decimal(opts.valorCartao ?? '1500'), entradaCartaoConfirmadoEm: opts.confirmadoEm ?? null,
+    });
+    Object.assign(m.db.contratoCredito, { updateMany: jest.fn().mockResolvedValue({ count: opts.trava ?? 1 }) });
+    Object.assign(m.recebimentoCartao, { count: jest.fn().mockResolvedValue(0), createMany: jest.fn().mockResolvedValue({ count: 4 }) });
+    Object.assign(m.leitura, { listarCobrancasDoParcelamento: jest.fn().mockResolvedValue(parcelasCartao()) });
+    Object.assign(m.formalizacao, {
+      gerarPixRestanteEntrada: opts.pixFalha
+        ? jest.fn().mockRejectedValue(Object.assign(new Error('x'), { response: { mensagem: 'Asaas fora do ar' } }))
+        : jest.fn().mockResolvedValue({ valorPix: 49000 }),
+    });
+    return m as typeof m & {
+      recebimentoCartao: { createMany: jest.Mock };
+      db: { contratoCredito: { updateMany: jest.Mock } };
+      formalizacao: { gerarPixRestanteEntrada: jest.Mock };
+    };
+  }
+
+  it('cartão aprovado: recebimentos criados, Pix do restante gerado e nada ativado', async () => {
+    const { service, recebimentoCartao, formalizacao, db } = montarDividida();
+    const r = await service.ativarPorCartaoDoSistema('ct-1', 'inst_1');
+    expect(db.contratoCredito.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'ct-1', entradaCartaoConfirmadoEm: null } }));
+    expect(recebimentoCartao.createMany.mock.calls[0][0].data).toHaveLength(4);
+    expect(formalizacao.gerarPixRestanteEntrada).toHaveBeenCalledWith('ct-1');
+    expect(formalizacao.ativarPacotePorPagamento).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ status: 'cartao_aprovado' });
+  });
+
+  it('avisos das outras parcelas depois da aprovação não repetem nada', async () => {
+    const { service, recebimentoCartao, formalizacao } = montarDividida({ confirmadoEm: new Date() });
+    expect(await service.ativarPorCartaoDoSistema('ct-1', 'inst_1')).toEqual({ status: 'cartao_ja_aprovado' });
+    expect(recebimentoCartao.createMany).not.toHaveBeenCalled();
+    expect(formalizacao.gerarPixRestanteEntrada).not.toHaveBeenCalled();
+  });
+
+  it('dois avisos ao mesmo tempo: a trava deixa passar só um', async () => {
+    const { service, recebimentoCartao, formalizacao } = montarDividida({ trava: 0 });
+    expect(await service.ativarPorCartaoDoSistema('ct-1', 'inst_1')).toEqual({ status: 'cartao_ja_aprovado' });
+    expect(recebimentoCartao.createMany).not.toHaveBeenCalled();
+    expect(formalizacao.gerarPixRestanteEntrada).not.toHaveBeenCalled();
+  });
+
+  it('cartão abaixo da parte combinada: não aprova, avisa a Carteira', async () => {
+    const { service, db, notificacao, formalizacao } = montarDividida({ valorCartao: '2500' });
+    expect(await service.ativarPorCartaoDoSistema('ct-1', 'inst_1')).toEqual({ status: 'cartao_a_menor' });
+    expect(db.contratoCredito.updateMany).not.toHaveBeenCalled();
+    expect(formalizacao.gerarPixRestanteEntrada).not.toHaveBeenCalled();
+    expect(notificacao.emitir).toHaveBeenCalledWith(expect.objectContaining({ area: 'CARTEIRA_COBRANCA', tipo: 'FALHA' }));
+  });
+
+  it('Pix do restante falhou: o cartão fica aprovado e o Comercial é avisado para gerar pela tela', async () => {
+    const { service, recebimentoCartao, notificacao } = montarDividida({ pixFalha: true });
+    const r = await service.ativarPorCartaoDoSistema('ct-1', 'inst_1');
+    expect(r).toMatchObject({ status: 'cartao_aprovado_sem_pix' });
+    expect(recebimentoCartao.createMany).toHaveBeenCalled();
+    expect(notificacao.emitir).toHaveBeenCalledWith(expect.objectContaining({ area: 'COMERCIAL', tipo: 'FALHA', rota: '/propostas/p-1' }));
+  });
+});

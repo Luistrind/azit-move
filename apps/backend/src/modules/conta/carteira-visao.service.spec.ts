@@ -32,14 +32,22 @@ function montar() {
         { contaId: 'c-wan', contratoId: 'ct-wan', tipo: 'ENTRADA_CONTRATO', valor: D('1990.00'), dataPagamento: dia('2026-12-01'), conta: conta('Wanderson') },
         // entrada por Pix: continua no dia do pagamento
         { contaId: 'c-joa', contratoId: 'ct-joa', tipo: 'ENTRADA_CONTRATO', valor: D('1990.00'), dataPagamento: dia('2026-12-02'), conta: conta('Joao') },
+        // entrada DIVIDIDA (16/12): R$ 1.000 no cartão + R$ 990 no Pix — só o Pix no dia
+        { contaId: 'c-div', contratoId: 'ct-div', tipo: 'ENTRADA_CONTRATO', valor: D('1990.00'), dataPagamento: dia('2026-12-03'), conta: conta('Dividida') },
       ]),
     },
     recebimentoCartao: {
       findMany: jest.fn(async ({ where }: { where: { situacao?: string } }) =>
         where.situacao === 'CREDITADO'
           ? [{ valor: D('515.61'), valorLiquido: D('497.50'), creditadoEm: dia('2026-12-28'), contrato: { contaId: 'c-wan', conta: conta('Wanderson') } }]
-          : [{ contratoId: 'ct-wan' }],
+          : [{ contratoId: 'ct-wan' }, { contratoId: 'ct-div' }],
       ),
+    },
+    contratoCredito: {
+      findMany: jest.fn().mockResolvedValue([
+        { id: 'ct-wan', entradaCartaoValor: null },
+        { id: 'ct-div', entradaCartaoValor: D('1000.00') },
+      ]),
     },
     aprovacao: { findMany: jest.fn().mockResolvedValue([]) },
   };
@@ -54,6 +62,7 @@ describe('CarteiraVisaoService — recebido como o dinheiro cai (doc 02 §27.13)
     expect(por).toEqual({
       Alessandro: [63100, 2], // R$ 350,00 + R$ 281,00, fatura ainda em aberto
       Joao: [199000, 1], // entrada por Pix
+      Dividida: [99000, 1], // só o Pix do restante; o cartão entra quando creditar
       Legado: [99700, 1],
       Wanderson: [49750, 1], // só a parcela creditada; os R$ 1.990,00 da compra saem
     });

@@ -19,6 +19,8 @@ import {
   entradaAVista,
   valorGlobalContrato,
   cobrancaCartaoEntrada,
+  entradaDevidaNoPagamento,
+  motivoEntradaDividida,
   TIPO_OPERACAO_CONFIRMACAO_VEICULO,
 } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
@@ -529,6 +531,7 @@ export class FormalizacaoService {
         id: true, numero: true, status: true, valorEntrada: true, entradaParcelada: true,
         assinaturaTitularEm: true, assinaturaAzitEm: true, cronogramaGeradoEm: true,
         entradaLinkPagamento: true, entradaCartaoParcelas: true, entradaCartaoTotal: true,
+        entradaCartaoValor: true, entradaCartaoConfirmadoEm: true, entradaPixLink: true, entradaPixAsaasId: true,
         itensContratados: { where: { natureza: 'PARCELADO' }, select: { descricao: true }, take: 1 },
       },
       orderBy: { createdAt: 'asc' },
@@ -555,11 +558,18 @@ export class FormalizacaoService {
         cronogramaGerado: !!c.cronogramaGeradoEm,
         // Cobrança da entrada emitida (doc 02 §4-A.3, 14/12): link do Asaas e, no
         // cartão, nº de parcelas e total com o acréscimo do cartão.
+        // Entrada DIVIDIDA (16/12): parte no cartão e o restante no Pix, um link
+        // por vez — o Pix nasce quando o cartão é aprovado.
         entradaCobranca: {
           link: c.entradaLinkPagamento ?? null,
-          forma: c.entradaCartaoParcelas ? ('cartao' as const) : ('pix' as const),
+          forma: c.entradaCartaoValor != null ? ('dividida' as const) : c.entradaCartaoParcelas ? ('cartao' as const) : ('pix' as const),
           parcelas: c.entradaCartaoParcelas ?? null,
           total: c.entradaCartaoTotal == null ? null : cent(c.entradaCartaoTotal),
+          valorCartao: c.entradaCartaoValor == null ? null : cent(c.entradaCartaoValor),
+          valorPix: c.entradaCartaoValor == null ? null : entradaAVistaDe(entrada, c.entradaParcelada) - cent(c.entradaCartaoValor),
+          cartaoAprovadoEm: c.entradaCartaoConfirmadoEm?.toISOString() ?? null,
+          pixGerado: !!c.entradaPixAsaasId,
+          pixLink: c.entradaPixLink ?? null,
         },
       };
     });
@@ -585,7 +595,9 @@ export class FormalizacaoService {
   // Exige as duas assinaturas (titular + Azit).
   // Forma da cobrança da entrada (doc 02 §4-A.3, 14/12): Pix (padrão) ou cartão
   // de crédito em 1× a 12×, com o acréscimo do cartão pago pelo cliente.
-  async ativar(contratoId: string, forma: { forma?: 'PIX' | 'CARTAO'; parcelas?: number } = {}) {
+  // Entrada DIVIDIDA (16/12): `valorCartao` (centavos de face) vai no cartão e o
+  // restante num Pix gerado quando o cartão é aprovado (gerarPixRestanteEntrada).
+  async ativar(contratoId: string, forma: { forma?: 'PIX' | 'CARTAO' | 'DIVIDIDA'; parcelas?: number; valorCartao?: number } = {}) {
     const contrato = await this.prisma.db.contratoCredito.findFirst({
       where: { id: contratoId },
       include: { conta: { include: { titular: { select: { id: true, nome: true, cpfCnpj: true, email: true, whatsapp: true, asaasCustomerId: true } } } } },
@@ -610,22 +622,34 @@ export class FormalizacaoService {
       };
     }
 
-    // Garante o cliente no Asaas antes da 1ª cobrança (pré-requisito do gateway real).
-    const customerId = await this.garantirCliente(contrato.conta.titular);
+    // Cartão da entrada dividida já aprovado: a forma não se troca mais — o que
+    // falta é o Pix do restante (gerarPixRestanteEntrada).
+    if (contrato.entradaCartaoConfirmadoEm) {
+      throw new UnprocessableEntityException({
+        erro: 'cartao_ja_aprovado',
+        mensagem: 'O cartão da entrada já foi aprovado. Falta só o Pix do restante — gere-o pela proposta.',
+      });
+    }
 
     // Entrada parcelada: cobra só os 60% à vista agora; os 40% diluídos já estão
     // nas faturas seguintes como intermediárias (Doc 2 §4-A.3).
     const valorEntrada = cent(contrato.valorEntrada);
     const valorAVista = entradaAVistaDe(valorEntrada, contrato.entradaParcelada);
-    // Doc 02 §20 passo 12: a entrada vence na data PREVISTA DE ATIVAÇÃO
-    // combinada com o cliente; sem data combinada, cai no padrão de 3 dias.
-    const vencimentoEntrada =
-      contrato.dataPrevistaAtivacao && contrato.dataPrevistaAtivacao.getTime() > Date.now() - DIA_MS
-        ? contrato.dataPrevistaAtivacao
-        : new Date(Date.now() + 3 * DIA_MS);
+    // Entrada dividida (16/12): o cartão cobra só a parte dele (com o acréscimo
+    // sobre ela); a conta e os limites moram em @azit/utils (Regra 16).
+    const dividida = forma.forma === 'DIVIDIDA';
+    if (dividida) {
+      const motivo = motivoEntradaDividida(valorAVista, forma.valorCartao ?? 0);
+      if (motivo) throw new UnprocessableEntityException({ erro: 'entrada_dividida_invalida', mensagem: motivo });
+    }
+    const valorNoCartao = dividida ? forma.valorCartao! : valorAVista;
+
+    // Garante o cliente no Asaas antes da 1ª cobrança (pré-requisito do gateway real).
+    const customerId = await this.garantirCliente(contrato.conta.titular);
+    const vencimentoEntrada = this.vencimentoDaEntrada(contrato.dataPrevistaAtivacao);
     // Cartão (doc 02 §4-A.3, 14/12): o total leva o acréscimo do cartão, para a
     // Azit receber a entrada cheia líquida da tarifa (a conta mora em @azit/utils).
-    const cartao = forma.forma === 'CARTAO' ? cobrancaCartaoEntrada(valorAVista, forma.parcelas ?? 1) : null;
+    const cartao = forma.forma === 'CARTAO' || dividida ? cobrancaCartaoEntrada(valorNoCartao, forma.parcelas ?? 1) : null;
 
     // Trocar a forma de pagamento: a cobrança anterior da entrada sai do Asaas
     // antes de nascer a nova — o cliente nunca fica com duas para pagar. Se o
@@ -646,7 +670,9 @@ export class FormalizacaoService {
       externalReference: `ativacao:${contrato.id}`,
       valor: cartao ? cartao.total : valorAVista,
       vencimento: vencimentoEntrada,
-      descricao: `Entrada do contrato ${contrato.numero}${contrato.entradaParcelada ? ' (à vista 60%)' : ''}${cartao ? ` — cartão em ${cartao.parcelas}×` : ''}`,
+      descricao: dividida
+        ? `Entrada do contrato ${contrato.numero} — parte no cartão (R$ ${centavosParaReaisString(valorNoCartao)} de R$ ${centavosParaReaisString(valorAVista)}) em ${cartao!.parcelas}×`
+        : `Entrada do contrato ${contrato.numero}${contrato.entradaParcelada ? ' (à vista 60%)' : ''}${cartao ? ` — cartão em ${cartao.parcelas}×` : ''}`,
       customerId,
       ...(cartao
         ? { formaPagamento: 'CREDIT_CARD' as const, parcelas: cartao.parcelas }
@@ -664,11 +690,16 @@ export class FormalizacaoService {
         entradaCartaoParcelas: cartao ? cartao.parcelas : null,
         entradaCartaoTotal: cartao ? centavosParaReaisString(cartao.total) : null,
         entradaCartaoParcelamentoId: cobranca.parcelamentoId ?? null,
+        entradaCartaoValor: dividida ? centavosParaReaisString(valorNoCartao) : null,
+        entradaPixAsaasId: null,
+        entradaPixLink: null,
       },
     });
     await this.notificacao.emitir({
       titulo: `Cobrança da entrada gerada — contrato ${contrato.numero}`,
-      corpo: cartao
+      corpo: dividida
+        ? `Entrada dividida: cartão em ${cartao!.parcelas}× — R$ ${centavosParaReaisString(cartao!.total)} (parte de R$ ${centavosParaReaisString(valorNoCartao)} + acréscimo do cartão). Aprovado o cartão, o Pix do restante (R$ ${centavosParaReaisString(valorAVista - valorNoCartao)}) é gerado e o pagamento dele ativa o contrato.`
+        : cartao
         ? `Cartão em ${cartao.parcelas}× — R$ ${centavosParaReaisString(cartao.total)} (entrada de R$ ${centavosParaReaisString(valorAVista)} + acréscimo do cartão). A aprovação do cartão ativa o contrato automaticamente.`
         : `R$ ${centavosParaReaisString(valorAVista)} com vencimento em ${formatarDiaBR(vencimentoEntrada)}. O pagamento ativa o contrato automaticamente.`,
       rota: `/contratos/${contrato.id}`,
@@ -684,7 +715,65 @@ export class FormalizacaoService {
       entradaParcelada: contrato.entradaParcelada,
       cobranca: { id: cobranca.id, valor: cobranca.value, simulada: cobranca.simulada, link: cobranca.invoiceUrl ?? null },
       cartao,
+      dividida: dividida ? { valorCartao: valorNoCartao, valorPix: valorAVista - valorNoCartao } : null,
     };
+  }
+
+  // Doc 02 §20 passo 12: a entrada vence na data PREVISTA DE ATIVAÇÃO combinada
+  // com o cliente; sem data combinada (ou já passada), cai no padrão de 3 dias.
+  private vencimentoDaEntrada(dataPrevistaAtivacao: Date | null): Date {
+    return dataPrevistaAtivacao && dataPrevistaAtivacao.getTime() > Date.now() - DIA_MS
+      ? dataPrevistaAtivacao
+      : new Date(Date.now() + 3 * DIA_MS);
+  }
+
+  // Entrada DIVIDIDA (doc 02 §4-A.3, 16/12): aprovado o cartão, gera o Pix do
+  // restante — o pagamento dele é o dia zero. Chamado pela aprovação do cartão
+  // e pela tela (gerar de novo, ex.: Pix vencido ou falha do Asaas). Um Pix
+  // anterior em aberto sai do Asaas antes (o cliente nunca fica com dois).
+  async gerarPixRestanteEntrada(contratoId: string) {
+    const contrato = await this.prisma.db.contratoCredito.findFirst({
+      where: { id: contratoId, deletedAt: null },
+      include: { conta: { include: { titular: { select: { id: true, nome: true, cpfCnpj: true, email: true, whatsapp: true, asaasCustomerId: true } } } } },
+    });
+    if (!contrato) throw new NotFoundException({ erro: 'nao_encontrado', mensagem: 'Contrato não encontrado' });
+    if (contrato.entradaCartaoValor == null || !contrato.entradaCartaoConfirmadoEm) {
+      throw new UnprocessableEntityException({ erro: 'cartao_nao_aprovado', mensagem: 'O Pix do restante só nasce depois de o cartão da entrada ser aprovado.' });
+    }
+    if (contrato.entradaPagaEm || contrato.status !== 'AGUARDANDO_PAGAMENTO_INICIAL') {
+      throw new UnprocessableEntityException({ erro: 'entrada_ja_paga', mensagem: 'A entrada deste contrato já está paga.' });
+    }
+    const valorAVista = entradaAVistaDe(cent(contrato.valorEntrada), contrato.entradaParcelada);
+    const valorPix = entradaDevidaNoPagamento(valorAVista, cent(contrato.entradaCartaoValor));
+    if (contrato.entradaPixAsaasId && !(await this.asaas.removerCobranca(contrato.entradaPixAsaasId))) {
+      throw new UnprocessableEntityException({
+        erro: 'cobranca_anterior_nao_removida',
+        mensagem: 'Não consegui remover no Asaas o Pix anterior do restante (ele pode já estar pago). Confira no Asaas antes de gerar outro.',
+      });
+    }
+    const customerId = await this.garantirCliente(contrato.conta.titular);
+    const vencimento = this.vencimentoDaEntrada(contrato.dataPrevistaAtivacao);
+    const cobranca = await this.asaas.criarCobranca({
+      externalReference: `ativacao:${contrato.id}`,
+      valor: valorPix,
+      vencimento,
+      descricao: `Entrada do contrato ${contrato.numero} — restante no Pix (R$ ${centavosParaReaisString(valorPix)} de R$ ${centavosParaReaisString(valorAVista)})`,
+      customerId,
+      multaPct: Number(contrato.taxaMultaAtraso.toString()),
+      jurosPct: Number(contrato.taxaJurosAtraso.toString()),
+    });
+    await this.prisma.db.contratoCredito.update({
+      where: { id: contrato.id },
+      data: { entradaPixAsaasId: cobranca.id, entradaPixLink: cobranca.invoiceUrl ?? null },
+    });
+    await this.notificacao.emitir({
+      titulo: `Cartão aprovado — Pix do restante da entrada gerado (${contrato.numero})`,
+      corpo: `Envie ao cliente o Pix de R$ ${centavosParaReaisString(valorPix)} com vencimento em ${formatarDiaBR(vencimento)}. O pagamento dele ativa o contrato.`,
+      rota: contrato.propostaPacoteId ? `/propostas/${contrato.propostaPacoteId}` : `/contratos/${contrato.id}`,
+      tipo: 'DINHEIRO',
+      area: 'COMERCIAL',
+    });
+    return { contratoId: contrato.id, numero: contrato.numero, valorPix, vencimento: vencimento.toISOString(), link: cobranca.invoiceUrl ?? null, simulada: cobranca.simulada };
   }
 
   // Portão da entrada (doc 02 §4-A.3): pacote todo assinado (titular + Azit),
@@ -765,6 +854,7 @@ export class FormalizacaoService {
       select: {
         id: true, numero: true, propostaPacoteId: true, contaId: true,
         valorEntrada: true, entradaParcelada: true, entradaPagaEm: true, entradaCobrancaAsaasId: true,
+        entradaCartaoValor: true, entradaCartaoConfirmadoEm: true, entradaPixAsaasId: true,
       },
     });
     if (!contrato) throw new NotFoundException({ erro: 'nao_encontrado', mensagem: 'Contrato não encontrado' });
@@ -789,7 +879,9 @@ export class FormalizacaoService {
     // em parte existe só dentro das faturas. Recebido abaixo da entrada cobrada
     // (os 60% à vista, na entrada parcelada) NÃO é "dia zero": nada de cronograma,
     // o recebimento fica registrado e a carteira trata à mão.
-    const entradaCobrada = entradaAVistaDe(cent(contrato.valorEntrada), contrato.entradaParcelada);
+    // Entrada dividida (16/12): com o cartão aprovado, o pagamento cobre só o restante.
+    const parteCartaoAprovada = contrato.entradaCartaoConfirmadoEm && contrato.entradaCartaoValor != null ? cent(contrato.entradaCartaoValor) : null;
+    const entradaCobrada = entradaDevidaNoPagamento(entradaAVistaDe(cent(contrato.valorEntrada), contrato.entradaParcelada), parteCartaoAprovada);
     if (!contrato.entradaPagaEm && entradaPagaAMenor(recebido?.valorRecebido, entradaCobrada)) {
       await registrarEntradaAMenor(this.prisma.db, {
         entidade: 'contrato_credito',
@@ -844,9 +936,27 @@ export class FormalizacaoService {
   async alertarEntradaVencida(contratoId: string) {
     const contrato = await this.prisma.db.contratoCredito.findFirst({
       where: { id: contratoId, status: 'AGUARDANDO_PAGAMENTO_INICIAL' },
-      select: { id: true, numero: true, conta: { select: { titular: { select: { nome: true } } } } },
+      select: {
+        id: true, numero: true, valorEntrada: true, entradaParcelada: true, entradaCartaoValor: true, entradaCartaoConfirmadoEm: true,
+        conta: { select: { titular: { select: { nome: true } } } },
+      },
     });
     if (!contrato) return { resultado: 'ignorado' }; // já ativado/cancelado
+    // Entrada dividida com o cartão aprovado (16/12): venceu a parte do Pix —
+    // segunda parte não paga = avisa e trata à mão (doc 02 §4-A.3).
+    if (contrato.entradaCartaoConfirmadoEm && contrato.entradaCartaoValor != null) {
+      const cartao = cent(contrato.entradaCartaoValor);
+      const pix = entradaDevidaNoPagamento(entradaAVistaDe(cent(contrato.valorEntrada), contrato.entradaParcelada), cartao);
+      await this.notificacao.emitir({
+        titulo: `Pix do restante da entrada VENCEU — contrato ${contrato.numero}`,
+        corpo: `${contrato.conta.titular.nome} pagou a parte do cartão (R$ ${centavosParaReaisString(cartao)}), mas não o Pix de R$ ${centavosParaReaisString(pix)}. O contrato segue aguardando: gere o Pix de novo pela proposta ou trate o caso com o cliente.`,
+        rota: `/contratos/${contrato.id}`,
+        tipo: 'COBRANCA',
+        area: 'CARTEIRA_COBRANCA',
+      });
+      this.logger.warn(`Pix do restante da entrada do contrato ${contrato.numero} vencido — carteira alertada.`);
+      return { resultado: 'alertado' };
+    }
     await this.notificacao.emitir({
       titulo: `Entrada do contrato ${contrato.numero} VENCEU sem pagamento`,
       corpo: `${contrato.conta.titular.nome} não pagou a entrada no prazo — o contrato segue aguardando. Reemita a cobrança ou trate o caso com o cliente.`,
@@ -867,6 +977,7 @@ export class FormalizacaoService {
       id: string; numero: string; contaId: string;
       valorEntrada: Prisma.Decimal; entradaParcelada: boolean;
       entradaPagaEm: Date | null; entradaCobrancaAsaasId: string | null;
+      entradaCartaoValor?: Prisma.Decimal | null; entradaPixAsaasId?: string | null;
     },
     paymentDate?: string,
   ) {
@@ -883,10 +994,14 @@ export class FormalizacaoService {
           contaId: contrato.contaId,
           contratoId: contrato.id,
           tipo: 'ENTRADA_CONTRATO',
-          descricao: `Entrada do contrato ${contrato.numero}${contrato.entradaParcelada ? ' (à vista 60%)' : ''}`,
+          // Entrada dividida (16/12): o lançamento é a entrada INTEIRA, na data do
+          // Pix (dia zero); o id é o do Pix. O cartão segue nos recebimentos.
+          descricao: contrato.entradaCartaoValor != null
+            ? `Entrada do contrato ${contrato.numero} — cartão R$ ${centavosParaReaisString(cent(contrato.entradaCartaoValor))} + Pix R$ ${centavosParaReaisString(valorAVista - cent(contrato.entradaCartaoValor))}`
+            : `Entrada do contrato ${contrato.numero}${contrato.entradaParcelada ? ' (à vista 60%)' : ''}`,
           valor: centavosParaReaisString(valorAVista),
           dataPagamento,
-          asaasChargeId: contrato.entradaCobrancaAsaasId,
+          asaasChargeId: contrato.entradaPixAsaasId ?? contrato.entradaCobrancaAsaasId,
         },
       });
       await tx.contratoCredito.update({

@@ -168,5 +168,7 @@ export interface RecebimentosCartao {
     totalParcelas: number;
     proximaPrevisao: string | null;
     aCreditar: number;
+    // Entrada dividida (16/12): centavos no cartão e no Pix.
+    dividida?: { cartao: number; pix: number } | null;
   };
 }

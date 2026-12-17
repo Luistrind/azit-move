@@ -746,17 +746,23 @@ export function PropostaDetalhePage() {
                       </div>
                     ) : (
                       <div className="mt-[12px] flex flex-wrap items-center gap-[10px] rounded-[10px] p-[10px] text-[12px] font-semibold" style={{ background: 'var(--warn-bg)', color: 'var(--warn-ink)' }}>
-                        <QuadroCobrancaEmitida entradaAVista={pacote.data.entradaAVista} cobranca={pacote.data.entradaCobranca} />
-                        <BotaoCobrancaEntrada
-                          contratoId={pacote.data.ancoraId}
-                          entradaAVista={pacote.data.entradaAVista}
-                          entradaParcelada={pacote.data.entradaParcelada}
-                          ocupado={ocupado}
-                          run={run}
-                          rotulo="Trocar a forma de pagamento"
-                          variante="secundaria"
-                        />
-                        <BotaoEntradaPagaFora contratoId={pacote.data.ancoraId} ocupado={ocupado} onRegistrada={() => void run(async () => undefined)} />
+                        <QuadroCobrancaEmitida entradaAVista={pacote.data.entradaAVista} cobranca={pacote.data.entradaCobranca} contratoId={pacote.data.ancoraId} ocupado={ocupado} run={run} />
+                        {/* Entrada dividida com o cartão aprovado (16/12): a forma não se troca
+                            mais e não cabe "já paga no Asaas" — falta só o Pix do restante. */}
+                        {!pacote.data.entradaCobranca?.cartaoAprovadoEm && (
+                          <>
+                            <BotaoCobrancaEntrada
+                              contratoId={pacote.data.ancoraId}
+                              entradaAVista={pacote.data.entradaAVista}
+                              entradaParcelada={pacote.data.entradaParcelada}
+                              ocupado={ocupado}
+                              run={run}
+                              rotulo="Trocar a forma de pagamento"
+                              variante="secundaria"
+                            />
+                            <BotaoEntradaPagaFora contratoId={pacote.data.ancoraId} ocupado={ocupado} onRegistrada={() => void run(async () => undefined)} />
+                          </>
+                        )}
                         {FERRAMENTAS_TESTE && (
                           <Botao variante="secundaria" tamanho="sm" disabled={ocupado} onClick={() => run(() => originacaoService.simularPagamentoAtivacao(pacote.data!.ancoraId!))}>Simular pagamento (dev)</Botao>
                         )}

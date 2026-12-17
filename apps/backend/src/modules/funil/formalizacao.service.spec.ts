@@ -179,3 +179,89 @@ describe('FormalizacaoService.motivoVeiculoNaoPronto — confirmação do veícu
       .toMatchObject({ erro: 'veiculo_aguardando_aprovacao' });
   });
 });
+
+// Entrada DIVIDIDA entre cartão e Pix (doc 02 §4-A.3, decisão Luís 16/12): o
+// cartão cobra só a parte dele (com o acréscimo sobre ela); aprovado o cartão, o
+// Pix do restante nasce; o Pix pago é o dia zero e só precisa cobrir o restante.
+describe('FormalizacaoService — entrada dividida (16/12)', () => {
+  function montarDividida(extra: Record<string, unknown> = {}) {
+    const contrato = {
+      id: 'c-1', numero: '2026120009', status: 'AGUARDANDO_ASSINATURA', propostaPacoteId: 'prop-1', ativoId: 'ativo-1',
+      assinaturaTitularEm: new Date(), assinaturaAzitEm: new Date(),
+      valorEntrada: dec(1990), entradaParcelada: false, dataPrevistaAtivacao: null,
+      taxaMultaAtraso: dec(2), taxaJurosAtraso: dec(1),
+      entradaCobrancaAsaasId: null, entradaCartaoParcelamentoId: null,
+      entradaCartaoValor: null, entradaCartaoConfirmadoEm: null, entradaPixAsaasId: null, entradaPagaEm: null,
+      conta: { titular: { id: 't-1', nome: 'Cliente', cpfCnpj: '1', email: null, whatsapp: '27', asaasCustomerId: 'cus_1' } },
+      ...extra,
+    };
+    const prisma = { db: { contratoCredito: { findFirst: jest.fn().mockResolvedValue(contrato), update: jest.fn().mockResolvedValue({}) } } };
+    const asaas = {
+      clienteReutilizavel: jest.fn().mockReturnValue('cus_1'),
+      criarCobranca: jest.fn().mockResolvedValue({ id: 'pay_pix', status: 'PENDING', value: 0, simulada: false, invoiceUrl: 'https://asaas/i/y', parcelamentoId: 'inst_9' }),
+      removerCobranca: jest.fn().mockResolvedValue(true),
+      removerParcelamento: jest.fn().mockResolvedValue(true),
+    };
+    const notificacao = { emitir: jest.fn().mockResolvedValue(undefined) };
+    const service = new FormalizacaoService(prisma as never, {} as never, asaas as never, {} as never, {} as never, notificacao as never, {} as never, {} as never);
+    jest.spyOn(service, 'validarProntoParaEntrada').mockResolvedValue(undefined);
+    return { service, prisma, asaas, notificacao };
+  }
+
+  it('gera só o cartão da parte dele (acréscimo só sobre ela) e guarda a divisão', async () => {
+    const { service, asaas, prisma } = montarDividida();
+    const r = await service.ativar('c-1', { forma: 'DIVIDIDA', parcelas: 1, valorCartao: 100000 });
+    expect(asaas.criarCobranca).toHaveBeenCalledTimes(1);
+    expect(asaas.criarCobranca).toHaveBeenCalledWith(expect.objectContaining({ externalReference: 'ativacao:c-1', formaPagamento: 'CREDIT_CARD', parcelas: 1, valor: 103133 }));
+    expect(prisma.db.contratoCredito.update.mock.calls[0][0].data).toMatchObject({ entradaCartaoValor: '1000.00', entradaPixAsaasId: null, entradaPixLink: null });
+    expect(r).toMatchObject({ dividida: { valorCartao: 100000, valorPix: 99000 } });
+  });
+
+  it('recusa divisão sem sentido (tudo no cartão ou parte abaixo de R$ 5)', async () => {
+    const { service, asaas } = montarDividida();
+    await expect(service.ativar('c-1', { forma: 'DIVIDIDA', parcelas: 1, valorCartao: 199000 })).rejects.toMatchObject({ response: { erro: 'entrada_dividida_invalida' } });
+    await expect(service.ativar('c-1', { forma: 'DIVIDIDA', parcelas: 1, valorCartao: 198800 })).rejects.toMatchObject({ response: { erro: 'entrada_dividida_invalida' } });
+    expect(asaas.criarCobranca).not.toHaveBeenCalled();
+  });
+
+  it('cartão já aprovado: não troca mais a forma', async () => {
+    const { service, asaas } = montarDividida({ entradaCartaoValor: dec(1000), entradaCartaoConfirmadoEm: new Date() });
+    await expect(service.ativar('c-1')).rejects.toMatchObject({ response: { erro: 'cartao_ja_aprovado' } });
+    expect(asaas.criarCobranca).not.toHaveBeenCalled();
+  });
+
+  it('Pix do restante: valor = entrada − parte do cartão, com multa e juros; o anterior sai antes', async () => {
+    const { service, asaas, prisma } = montarDividida({
+      status: 'AGUARDANDO_PAGAMENTO_INICIAL', entradaCartaoValor: dec(1000), entradaCartaoConfirmadoEm: new Date(), entradaPixAsaasId: 'pay_pix_velho',
+    });
+    const r = await service.gerarPixRestanteEntrada('c-1');
+    expect(asaas.removerCobranca).toHaveBeenCalledWith('pay_pix_velho');
+    expect(asaas.criarCobranca).toHaveBeenCalledWith(expect.objectContaining({ externalReference: 'ativacao:c-1', valor: 99000, multaPct: 2, jurosPct: 1 }));
+    expect(asaas.criarCobranca.mock.calls[0][0]).not.toHaveProperty('formaPagamento');
+    expect(prisma.db.contratoCredito.update.mock.calls[0][0].data).toEqual({ entradaPixAsaasId: 'pay_pix', entradaPixLink: 'https://asaas/i/y' });
+    expect(r).toMatchObject({ valorPix: 99000 });
+  });
+
+  it('Pix do restante só depois do cartão aprovado', async () => {
+    const { service, asaas } = montarDividida({ status: 'AGUARDANDO_PAGAMENTO_INICIAL', entradaCartaoValor: dec(1000) });
+    await expect(service.gerarPixRestanteEntrada('c-1')).rejects.toMatchObject({ response: { erro: 'cartao_nao_aprovado' } });
+    expect(asaas.criarCobranca).not.toHaveBeenCalled();
+  });
+
+  it('Pix pago ativa: o restante basta (não é entrada a menor); lançamento pela entrada inteira', async () => {
+    const { service, prisma } = montarDividida({ status: 'AGUARDANDO_PAGAMENTO_INICIAL', entradaCartaoValor: dec(1000), entradaCartaoConfirmadoEm: new Date(), entradaPixAsaasId: 'pay_pix', contaId: 'conta-1' });
+    const lancamento = { create: jest.fn().mockResolvedValue({}) };
+    Object.assign(prisma.db, {
+      contratoCredito: { ...prisma.db.contratoCredito, findMany: jest.fn().mockResolvedValue([{ id: 'c-1', numero: '2026120009' }]) },
+      proposta: { count: jest.fn().mockResolvedValue(1) },
+      lancamentoConta: lancamento,
+      $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(prisma.db)),
+    });
+    const contratoSvc = { ativarComCronograma: jest.fn().mockResolvedValue(undefined) };
+    Object.assign(service as unknown as { contrato: unknown }, { contrato: contratoSvc });
+    const r = await service.ativarPacotePorPagamento('c-1', '2026-12-17', { valorRecebido: 99000, pagamentoId: 'pay_pix' });
+    expect(r).toMatchObject({ status: 'ativo' });
+    expect(contratoSvc.ativarComCronograma).toHaveBeenCalledWith('c-1');
+    expect(lancamento.create.mock.calls[0][0].data).toMatchObject({ valor: '1990.00', asaasChargeId: 'pay_pix', tipo: 'ENTRADA_CONTRATO' });
+  });
+});

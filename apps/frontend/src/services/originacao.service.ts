@@ -444,8 +444,14 @@ export const originacaoService = {
   },
   // Mock de assinatura removido em 18/08 (doc 02 §21) — assinatura é só ZapSign.
   // Forma da cobrança da entrada (doc 02 §4-A.3, 14/12): Pix (padrão) ou cartão em 1× a 12×.
-  async ativar(contratoId: string, forma: { forma?: 'PIX' | 'CARTAO'; parcelas?: number } = {}): Promise<{ status: string; entrada: number; entradaAVista: number; cobranca: { id: string; link?: string | null } | null }> {
+  // Entrada dividida (doc 02 §4-A.3, 16/12): forma DIVIDIDA + valorCartao (centavos).
+  async ativar(contratoId: string, forma: { forma?: 'PIX' | 'CARTAO' | 'DIVIDIDA'; parcelas?: number; valorCartao?: number } = {}): Promise<{ status: string; entrada: number; entradaAVista: number; cobranca: { id: string; link?: string | null } | null }> {
     const { data } = await api.post(`/api/v1/contratos/${contratoId}/ativar`, forma);
+    return data;
+  },
+  // Gera de novo o Pix do restante da entrada dividida (cartão já aprovado).
+  async gerarPixRestanteEntrada(contratoId: string): Promise<{ valorPix: number; vencimento: string; link: string | null }> {
+    const { data } = await api.post(`/api/v1/contratos/${contratoId}/entrada/pix-restante`);
     return data;
   },
   // Entrada paga FORA da cobrança do sistema (doc 02 §4-A.3, 10/12): as compras
@@ -498,8 +504,14 @@ export interface CandidatasEntradaPagaFora {
 }
 
 export interface EntradaCobrancaEmitida {
-  link: string | null;
-  forma: 'pix' | 'cartao';
+  link: string | null; // página do Asaas da cobrança emitida (no dividido, a do cartão)
+  forma: 'pix' | 'cartao' | 'dividida';
   parcelas: number | null;
   total: number | null; // centavos, com o acréscimo do cartão
+  // Entrada dividida (doc 02 §4-A.3, 16/12): parte no cartão (face) e restante no Pix.
+  valorCartao?: number | null;
+  valorPix?: number | null;
+  cartaoAprovadoEm?: string | null;
+  pixGerado?: boolean;
+  pixLink?: string | null;
 }

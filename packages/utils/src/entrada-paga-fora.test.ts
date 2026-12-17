@@ -114,3 +114,33 @@ describe('cobrancaCartaoEntrada (doc 02 §4-A.3, 14/12)', () => {
     expect(() => cobrancaCartaoEntrada(199000, 13)).toThrow();
   });
 });
+
+describe('entrada dividida entre cartão e Pix (doc 02 §4-A.3, 16/12)', () => {
+  it('divide: acréscimo só na parte do cartão, o resto no Pix', async () => {
+    const { entradaDividida, cobrancaCartaoEntrada } = await import('./entrada-paga-fora');
+    const d = entradaDividida(199000, 100000, 4);
+    expect(d.valorCartao).toBe(100000);
+    expect(d.valorPix).toBe(99000);
+    expect(d.cartao).toEqual(cobrancaCartaoEntrada(100000, 4));
+    expect(d.cartao.total - d.valorCartao).toBe(d.cartao.acrescimo);
+  });
+  it('recusa parte zerada, tudo no cartão e partes abaixo de R$ 5', async () => {
+    const { motivoEntradaDividida, entradaDividida } = await import('./entrada-paga-fora');
+    expect(motivoEntradaDividida(199000, 0)).toMatch(/Informe/);
+    expect(motivoEntradaDividida(199000, 199000)).toMatch(/menor que a entrada/);
+    expect(motivoEntradaDividida(199000, 499)).toMatch(/cartão precisa ser de pelo menos/);
+    expect(motivoEntradaDividida(199000, 198600)).toMatch(/Pix precisa ser de pelo menos/);
+    expect(motivoEntradaDividida(199000, 150000)).toBeNull();
+    expect(() => entradaDividida(199000, 0, 1)).toThrow();
+  });
+  it('o pagamento que ativa cobre só o restante depois do cartão aprovado', async () => {
+    const { entradaDevidaNoPagamento } = await import('./entrada-paga-fora');
+    expect(entradaDevidaNoPagamento(199000, null)).toBe(199000);
+    expect(entradaDevidaNoPagamento(199000, 100000)).toBe(99000);
+  });
+  it('no caixa do dia entra só a parte que não foi cartão', async () => {
+    const { parteDaEntradaNoCaixaDoDia } = await import('./entrada-paga-fora');
+    expect(parteDaEntradaNoCaixaDoDia(199000, null)).toBe(0);
+    expect(parteDaEntradaNoCaixaDoDia(199000, 100000)).toBe(99000);
+  });
+});

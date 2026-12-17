@@ -1207,6 +1207,12 @@ model ContratoCredito {
   entradaCartaoParcelas        Int?
   entradaCartaoTotal           Decimal? @db.Decimal(12, 2)
   entradaCartaoParcelamentoId  String?
+  // Entrada DIVIDIDA (doc 02 §4-A.3, 16/12): parte no cartão (valor de face, sem o
+  // acréscimo) e o restante num Pix gerado quando o cartão é aprovado. Nulo = não dividida.
+  entradaCartaoValor           Decimal? @db.Decimal(12, 2)
+  entradaCartaoConfirmadoEm    DateTime?
+  entradaPixAsaasId            String?
+  entradaPixLink               String?
   entradaPagaEm          DateTime? // dia zero: quando a entrada foi paga
   valorEntradaPago       Decimal?  @db.Decimal(12, 2) // 60% quando parcelada
   modalidade           ModalidadeContrato    @default(ASSINATURA) // ASSINATURA (veículo) | COMPRA_PARCELADA (crédito de manutenção — Doc 2 §4.7-A)

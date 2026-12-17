@@ -70,12 +70,17 @@ export class EntradaPagaForaService {
         id: true, numero: true, status: true, propostaPacoteId: true, ativoId: true,
         assinaturaTitularEm: true, assinaturaAzitEm: true,
         valorEntrada: true, entradaParcelada: true, entradaPagaEm: true, entradaCobrancaAsaasId: true, entradaCartaoParcelamentoId: true,
+        entradaCartaoConfirmadoEm: true,
         conta: { select: { titular: { select: { cpfCnpj: true, nome: true } } } },
       },
     });
     if (!contrato) throw new NotFoundException({ erro: 'nao_encontrado', mensagem: 'Contrato não encontrado' });
     if (contrato.entradaPagaEm) {
       throw new UnprocessableEntityException({ erro: 'entrada_ja_paga', mensagem: 'A entrada deste contrato já está paga.' });
+    }
+    // Entrada dividida com o cartão já aprovado (16/12): falta só o Pix do restante.
+    if (contrato.entradaCartaoConfirmadoEm) {
+      throw new UnprocessableEntityException({ erro: 'cartao_ja_aprovado', mensagem: 'O cartão da entrada dividida já foi aprovado — falta só o Pix do restante.' });
     }
     const entradaCobrada = entradaAVista(cent(contrato.valorEntrada), contrato.entradaParcelada);
     if (entradaCobrada <= 0) {
@@ -106,6 +111,7 @@ export class EntradaPagaForaService {
       db.fatura.findMany({ where: { asaasChargeId: em }, select: { asaasChargeId: true } }).then((r) => r.map((x) => x.asaasChargeId)),
       db.lancamentoConta.findMany({ where: { asaasChargeId: em }, select: { asaasChargeId: true } }).then((r) => r.map((x) => x.asaasChargeId)),
       db.contratoCredito.findMany({ where: { entradaCobrancaAsaasId: em }, select: { entradaCobrancaAsaasId: true } }).then((r) => r.map((x) => x.entradaCobrancaAsaasId)),
+      db.contratoCredito.findMany({ where: { entradaPixAsaasId: em }, select: { entradaPixAsaasId: true } }).then((r) => r.map((x) => x.entradaPixAsaasId)),
       db.acordo.findMany({ where: { asaasChargeIdEntrada: em }, select: { asaasChargeIdEntrada: true } }).then((r) => r.map((x) => x.asaasChargeIdEntrada)),
       db.novacao.findMany({ where: { asaasChargeIdRecebimento: em }, select: { asaasChargeIdRecebimento: true } }).then((r) => r.map((x) => x.asaasChargeIdRecebimento)),
       db.rescisaoContrato.findMany({ where: { cobrancaChargeId: em }, select: { cobrancaChargeId: true } }).then((r) => r.map((x) => x.cobrancaChargeId)),
@@ -258,7 +264,10 @@ export class EntradaPagaForaService {
   async ativarPorCartaoDoSistema(contratoId: string, parcelamentoId: string) {
     const contrato = await this.prisma.db.contratoCredito.findFirst({
       where: { id: contratoId, deletedAt: null },
-      select: { id: true, numero: true, valorEntrada: true, entradaParcelada: true, entradaPagaEm: true, entradaCartaoParcelamentoId: true },
+      select: {
+        id: true, numero: true, valorEntrada: true, entradaParcelada: true, entradaPagaEm: true, entradaCartaoParcelamentoId: true,
+        entradaCartaoValor: true, entradaCartaoConfirmadoEm: true, propostaPacoteId: true,
+      },
     });
     if (!contrato) return { status: 'contrato_inexistente' };
     if (contrato.entradaCartaoParcelamentoId && contrato.entradaCartaoParcelamentoId !== parcelamentoId) {
@@ -267,6 +276,8 @@ export class EntradaPagaForaService {
     }
     const jaTem = await this.prisma.db.recebimentoCartao.count({ where: { contratoId: contrato.id } });
     if (contrato.entradaPagaEm && jaTem > 0) return { status: 'ja_ativo' };
+    // Entrada dividida (16/12): o cartão aprovado NÃO ativa — gera o Pix do restante.
+    if (contrato.entradaCartaoValor != null && contrato.entradaCartaoConfirmadoEm) return { status: 'cartao_ja_aprovado' };
 
     const pagamentos = (await this.leitura.listarCobrancasDoParcelamento(parcelamentoId)) as unknown as PagamentoAsaasDaEntrada[];
     const compra = agruparComprasAsaas(pagamentos, new Set()).find((c) => c.chave === parcelamentoId);
@@ -277,9 +288,12 @@ export class EntradaPagaForaService {
       return { status: 'aguardando_parcelas' };
     }
     const entradaCobrada = entradaAVista(cent(contrato.valorEntrada), contrato.entradaParcelada);
-    const avaliacao = avaliarEntradaPagaFora(compra, entradaCobrada);
     const primeira = compra.parcelas[0];
     const pagoEm = compra.pagoEm ?? dataHojeBrasil();
+    if (contrato.entradaCartaoValor != null && !contrato.entradaPagaEm) {
+      return this.aprovarCartaoDaEntradaDividida({ ...contrato, entradaCartaoValor: contrato.entradaCartaoValor }, compra, parcelamentoId, entradaCobrada, pagoEm);
+    }
+    const avaliacao = avaliarEntradaPagaFora(compra, entradaCobrada);
 
     // Contrato já ativo (ex.: aviso perdido e ativação por outro caminho): só
     // passa a acompanhar as parcelas.
@@ -334,6 +348,79 @@ export class EntradaPagaForaService {
     return { ...r, totalPago: compra.total, acrescimo: avaliacao.acrescimo };
   }
 
+  // Entrada DIVIDIDA (doc 02 §4-A.3, decisão Luís 16/12): aprovado o cartão da
+  // parte dele, cada parcela vira recebimento de cartão e o Pix do restante é
+  // gerado — o pagamento do Pix é que ativa (dia zero). Uma vez só: o carimbo
+  // entradaCartaoConfirmadoEm é a trava contra os avisos repetidos das parcelas.
+  private async aprovarCartaoDaEntradaDividida(
+    contrato: { id: string; numero: string; propostaPacoteId: string | null; entradaCartaoValor: Prisma.Decimal },
+    compra: CompraAsaas,
+    parcelamentoId: string,
+    entradaCobrada: number,
+    pagoEm: string,
+  ) {
+    const parteCartao = cent(contrato.entradaCartaoValor);
+    const rota = contrato.propostaPacoteId ? `/propostas/${contrato.propostaPacoteId}` : `/contratos/${contrato.id}`;
+    if (compra.parcelas.some((p) => p.situacao === 'estornado')) {
+      await this.notificacao.emitir({
+        titulo: `Cartão da entrada estornado — contrato ${contrato.numero}`,
+        corpo: 'Uma parcela do cartão da entrada dividida foi estornada ou contestada antes da aprovação. O Pix do restante não foi gerado; confira no Asaas.',
+        rota, tipo: 'FALHA', area: 'CARTEIRA_COBRANCA',
+      });
+      return { status: 'estornado' };
+    }
+    const avaliacao = avaliarEntradaPagaFora(compra, parteCartao);
+    if (!avaliacao.valida) {
+      await this.notificacao.emitir({
+        titulo: `Cartão da entrada abaixo da parte combinada — contrato ${contrato.numero}`,
+        corpo: `O cartão aprovou R$ ${centavosParaReaisString(compra.total)}, menos que a parte do cartão (R$ ${centavosParaReaisString(parteCartao)}). O Pix do restante não foi gerado; trate à mão.`,
+        rota, tipo: 'FALHA', area: 'CARTEIRA_COBRANCA',
+      });
+      return { status: 'cartao_a_menor' };
+    }
+    const trava = await this.prisma.db.contratoCredito.updateMany({
+      where: { id: contrato.id, entradaCartaoConfirmadoEm: null },
+      data: { entradaCartaoConfirmadoEm: new Date() },
+    });
+    if (trava.count === 0) return { status: 'cartao_ja_aprovado' };
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.recebimentoCartao.createMany({ data: this.recebimentosDaCompra(contrato.id, compra, null), skipDuplicates: true });
+      await tx.logAuditoria.create({
+        data: {
+          usuarioId: null,
+          acao: 'entrada_cartao_confirmada',
+          entidade: 'contrato_credito',
+          entidadeId: contrato.id,
+          depois: {
+            dividida: true,
+            parcelamento: parcelamentoId,
+            pagoEm,
+            totalPago: compra.total,
+            parteCartao,
+            restantePix: entradaCobrada - parteCartao,
+            acrescimoCartao: avaliacao.acrescimo,
+            parcelas: compra.parcelas.map((p) => ({ id: p.pagamentoId, numero: p.numero, valor: p.valor, status: p.statusAsaas })),
+          },
+        },
+      });
+    });
+    try {
+      await this.formalizacao.gerarPixRestanteEntrada(contrato.id);
+    } catch (e) {
+      // O cartão está aprovado e registrado; o Pix se gera de novo pela tela.
+      const motivo = (e as { response?: { mensagem?: string } })?.response?.mensagem ?? (e as Error).message;
+      this.logger.error(`Pix do restante da entrada do contrato ${contrato.numero} não foi gerado: ${motivo}`);
+      await this.notificacao.emitir({
+        titulo: `Cartão aprovado, mas o Pix do restante NÃO foi gerado — contrato ${contrato.numero}`,
+        corpo: `Motivo: ${motivo}. Gere o Pix do restante pela proposta.`,
+        rota, tipo: 'FALHA', area: 'COMERCIAL',
+      });
+      return { status: 'cartao_aprovado_sem_pix', totalPago: compra.total };
+    }
+    this.logger.log(`Entrada dividida: cartão aprovado — contrato ${contrato.numero}, Pix do restante gerado`);
+    return { status: 'cartao_aprovado', totalPago: compra.total, acrescimo: avaliacao.acrescimo };
+  }
+
   // Recebimentos de cartão do contrato, com o resumo para a tela.
   async recebimentos(contratoId: string) {
     const lista = await this.prisma.db.recebimentoCartao.findMany({
@@ -356,6 +443,14 @@ export class EntradaPagaForaService {
       descricao: r.descricaoAsaas,
     }));
     const pendentes = parcelas.filter((p) => p.situacao === 'confirmado');
+    // Entrada dividida (16/12): o cartão é só uma parte; o restante foi no Pix.
+    const ct = await this.prisma.db.contratoCredito.findFirst({
+      where: { id: contratoId },
+      select: { valorEntrada: true, entradaParcelada: true, entradaCartaoValor: true },
+    });
+    const dividida = ct?.entradaCartaoValor != null
+      ? { cartao: cent(ct.entradaCartaoValor), pix: entradaAVista(cent(ct.valorEntrada), ct.entradaParcelada) - cent(ct.entradaCartaoValor) }
+      : null;
     const proxima = pendentes.map((p) => p.previsaoCredito).filter((d): d is string => !!d).sort()[0] ?? null;
     return {
       parcelas,
@@ -367,6 +462,7 @@ export class EntradaPagaForaService {
         totalParcelas: parcelas.length,
         proximaPrevisao: proxima,
         aCreditar: pendentes.reduce((s, p) => s + (p.valorLiquido ?? p.valor), 0),
+        dividida,
       },
     };
   }

@@ -356,7 +356,7 @@ Uma opção concreta apresentada na simulação. **Três origens**:
 > operador pode **dividir** a entrada: informa quanto vai no cartão (e em quantas parcelas) e o
 > restante vai no Pix. Regra:
 > 1. **As duas partes somam a entrada**; cada uma maior que zero e acima do mínimo de cobrança do
->    Asaas. O acréscimo do cartão (item 1 acima) incide **só sobre a parte do cartão**; a tela
+>    Asaas (R$ 5,00 — padrão provisório, Regra 12, `MINIMO_PARTE_ENTRADA_CENTAVOS`). O acréscimo do cartão (item 1 acima) incide **só sobre a parte do cartão**; a tela
 >    mostra o total do cartão com acréscimo e o Pix do restante antes de gerar.
 > 2. **Um link de cada vez, cartão primeiro.** O sistema gera só o parcelamento no cartão (mesma
 >    referência `ativacao:<contrato>`) e mostra o link para o operador enviar. Cartão recusado ou
@@ -368,8 +368,10 @@ Uma opção concreta apresentada na simulação. **Três origens**:
 >    Cartão confirmado sozinho não ativa nada.
 > 4. **Primeira parte paga e a segunda não:** o contrato não ativa e nada é desfeito sozinho. A
 >    Carteira é avisada (a mesma notificação da entrada incompleta, §32.6) quando o Pix vence sem
->    pagamento; o operador gera de novo o Pix, passa o restante para outro cartão, ou cancela e
->    devolve o cartão pelo Asaas — tratamento à mão (padrão provisório, Regra 12).
+>    pagamento; o operador gera de novo o Pix pela tela (botão "Gerar o Pix do restante de
+>    novo"). Passar o restante para outro cartão, ou cancelar e devolver o cartão, é feito à mão
+>    no Asaas por enquanto (padrão provisório, Regra 12). Com o cartão aprovado, a forma não se
+>    troca mais e "Entrada já paga no Asaas" some da tela.
 > 5. **Conciliação e Carteira:** a parte do cartão vira recebimentos de cartão (item 6 acima,
 >    acompanhados até o crédito); a parte do Pix conta no dia do pagamento. No Recebido (§27.13
 >    item 1), só a parte do cartão sai do caixa e entra parcela a parcela no crédito; o

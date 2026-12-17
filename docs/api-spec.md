@@ -227,7 +227,16 @@ No cartão, o total é `cobrancaCartaoEntrada(entrada, parcelas)` de `@azit/util
 pelo cliente) e a cobrança é um parcelamento do Asaas (`installmentCount` + `totalValue`, referência `ativacao:<id>`).
 Chamar de novo com a cobrança já emitida **troca a forma**: a anterior (cobrança ou parcelamento) sai do Asaas antes;
 se o Asaas recusa, 422 `cobranca_anterior_nao_removida`. Resposta: `{ ..., cobranca: { id, valor, simulada, link }, cartao }`.
-`GET /propostas/:id/status-pacote` traz `entradaCobranca: { link, forma: 'pix'|'cartao', parcelas, total }`.
+`GET /propostas/:id/status-pacote` traz `entradaCobranca: { link, forma: 'pix'|'cartao'|'dividida', parcelas, total,
+valorCartao, valorPix, cartaoAprovadoEm, pixGerado, pixLink }`.
+
+**Entrada DIVIDIDA (doc 02 §4-A.3, 16/12):** `{ forma: 'DIVIDIDA', parcelas, valorCartao }` (centavos de face no
+cartão; o restante vai no Pix). Gera **só o cartão** (acréscimo só sobre a parte dele); 422 `entrada_dividida_invalida`
+(parte zerada, tudo no cartão, parte abaixo de R$ 5). Com o cartão aprovado, `ativar` responde 422
+`cartao_ja_aprovado` e o Pix do restante nasce sozinho (mesma referência `ativacao:<id>`); o pagamento dele é o dia
+zero e só precisa cobrir o restante. `POST /contratos/:id/entrada/pix-restante` gera o Pix de novo (o anterior sai do
+Asaas antes); 422 `cartao_nao_aprovado`, `entrada_ja_paga`, `cobranca_anterior_nao_removida`. O
+`LancamentoConta` da entrada segue pelo valor inteiro (id do Pix); no Recebido só o Pix conta no dia.
 
 **Webhook:** confirmação de parcela com `installment` e referência `ativacao:` vai para a fila com `parcelamentoId`; o
 worker lê o parcelamento inteiro e ativa quando todas as parcelas estão confirmadas, com a entrada inteira conferida

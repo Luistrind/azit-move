@@ -17,6 +17,7 @@ import {
   VisaoCarteira,
   VisaoMensal,
   TipoContrato,
+  parteDaEntradaNoCaixaDoDia,
 } from '@azit/utils';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
@@ -287,15 +288,23 @@ export class CarteiraVisaoService {
         select: { valor: true, valorLiquido: true, creditadoEm: true, contrato: { select: { contaId: true, conta: SELECT_CONTA } } },
       }),
     ]);
-    // Entrada paga no cartão: o lançamento da conta sai do caixa (as parcelas creditadas entram).
+    // Entrada paga no cartão: o lançamento da conta sai do caixa (as parcelas
+    // creditadas entram). Entrada DIVIDIDA (16/12): só a parte do cartão sai — o
+    // Pix do restante conta no dia dele (a conta mora em @azit/utils).
     const contratosLancados = [...new Set(lancamentos.map((l) => l.contratoId).filter((id): id is string => !!id))];
-    const noCartao = new Set(
-      contratosLancados.length
-        ? (await this.prisma.db.recebimentoCartao.findMany({
-            where: { contratoId: { in: contratosLancados }, forma: 'CREDIT_CARD' },
-            select: { contratoId: true },
-            distinct: ['contratoId'],
-          })).map((r) => r.contratoId)
+    const comCartao = contratosLancados.length
+      ? (await this.prisma.db.recebimentoCartao.findMany({
+          where: { contratoId: { in: contratosLancados }, forma: 'CREDIT_CARD' },
+          select: { contratoId: true },
+          distinct: ['contratoId'],
+        })).map((r) => r.contratoId)
+      : [];
+    const parteCartaoPorContrato = new Map<string, number | null>(
+      comCartao.length
+        ? (await this.prisma.db.contratoCredito.findMany({
+            where: { id: { in: comCartao } },
+            select: { id: true, entradaCartaoValor: true },
+          })).map((c) => [c.id, c.entradaCartaoValor == null ? null : this.cent(c.entradaCartaoValor)])
         : [],
     );
 
@@ -324,7 +333,11 @@ export class CarteiraVisaoService {
       });
     }
     for (const l of lancamentos) {
-      if (l.tipo === 'ENTRADA_CONTRATO' && l.contratoId && noCartao.has(l.contratoId)) continue;
+      let valor = this.cent(l.valor);
+      if (l.tipo === 'ENTRADA_CONTRATO' && l.contratoId && parteCartaoPorContrato.has(l.contratoId)) {
+        valor = parteDaEntradaNoCaixaDoDia(valor, parteCartaoPorContrato.get(l.contratoId) ?? null);
+        if (valor <= 0) continue;
+      }
       recs.push({
         contaId: l.contaId,
         titularId: l.conta.titularId,
@@ -332,7 +345,7 @@ export class CarteiraVisaoService {
         bloqueada: l.conta.contratosCredito.some((c) => c.veiculoBloqueadoEm !== null),
         origem: l.tipo === 'ENTRADA_ACORDO' ? 'entrada_acordo' : l.tipo === 'SALDO_RESCISAO' ? 'saldo_rescisao' : 'entrada_contrato',
         dataPagamento: dataCalendarioUTC(l.dataPagamento),
-        valor: this.cent(l.valor),
+        valor,
       });
     }
     return recs;

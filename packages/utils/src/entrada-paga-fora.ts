@@ -179,3 +179,48 @@ export function cobrancaCartaoEntrada(entradaCentavos: number, parcelas: number)
   const valorParcela = Math.floor(total / parcelas);
   return { parcelas, total, valorParcela, ultimaParcela: total - valorParcela * (parcelas - 1), acrescimo: total - entradaCentavos };
 }
+
+// ============================================================
+// Entrada DIVIDIDA entre cartão e Pix (doc 02 §4-A.3, decisão Luís 16/12/2026).
+// O operador informa quanto vai no cartão; o restante vai no Pix. Um link por
+// vez: primeiro o cartão (com o acréscimo só sobre a parte dele); aprovado o
+// cartão, o Pix do restante é gerado; o Pix pago é o dia zero.
+// ============================================================
+
+// PADRÃO PROVISÓRIO (Regra 12): menor valor de cada parte — o Asaas não emite
+// cobrança abaixo de R$ 5,00. Substituível.
+export const MINIMO_PARTE_ENTRADA_CENTAVOS = 500;
+
+export interface EntradaDivididaCalculada {
+  valorCartao: number; // centavos de face no cartão (sem o acréscimo)
+  valorPix: number; // centavos do restante no Pix
+  cartao: CobrancaCartaoEntrada; // cobrança do cartão (com o acréscimo)
+}
+
+// Motivo de a divisão não valer (null = vale).
+export function motivoEntradaDividida(entradaCentavos: number, valorCartao: number): string | null {
+  if (!Number.isInteger(valorCartao) || valorCartao <= 0) return 'Informe quanto vai no cartão.';
+  if (valorCartao >= entradaCentavos) return 'A parte do cartão precisa ser menor que a entrada — para tudo no cartão, escolha "Cartão de crédito".';
+  if (valorCartao < MINIMO_PARTE_ENTRADA_CENTAVOS) return 'A parte do cartão precisa ser de pelo menos R$ 5,00.';
+  if (entradaCentavos - valorCartao < MINIMO_PARTE_ENTRADA_CENTAVOS) return 'O restante no Pix precisa ser de pelo menos R$ 5,00.';
+  return null;
+}
+
+export function entradaDividida(entradaCentavos: number, valorCartao: number, parcelas: number): EntradaDivididaCalculada {
+  const motivo = motivoEntradaDividida(entradaCentavos, valorCartao);
+  if (motivo) throw new Error(motivo);
+  return { valorCartao, valorPix: entradaCentavos - valorCartao, cartao: cobrancaCartaoEntrada(valorCartao, parcelas) };
+}
+
+// Quanto o pagamento que ativa o contrato precisa cobrir: a entrada inteira ou,
+// com a parte do cartão já aprovada, só o restante (o Pix).
+export function entradaDevidaNoPagamento(entradaCentavos: number, parteCartaoAprovada: number | null): number {
+  return Math.max(0, entradaCentavos - (parteCartaoAprovada ?? 0));
+}
+
+// Recebido "como cai" (doc 02 §27.13): do lançamento da entrada de um contrato
+// com cartão, só entra no caixa do dia o que não foi cartão — o cartão entra
+// quando cada parcela é creditada. Sem divisão, o cartão cobriu tudo (zero).
+export function parteDaEntradaNoCaixaDoDia(valorLancamento: number, parteCartao: number | null): number {
+  return parteCartao === null ? 0 : Math.max(0, valorLancamento - parteCartao);
+}
