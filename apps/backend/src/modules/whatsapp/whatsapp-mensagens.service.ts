@@ -80,7 +80,13 @@ export class WhatsappMensagensService {
     const rows = await this.prisma.db.$queryRaw<{ id: string; nome: string }[]>(
       Prisma.sql`select id, nome from titulares where "deletedAt" is null and regexp_replace(whatsapp, '\\D', '', 'g') in (${Prisma.join(variantes)}) order by "createdAt" asc limit 1`,
     );
-    return rows[0] ?? null;
+    if (rows[0]) return rows[0];
+    // Lead que VIROU titular (17/12): a conversa é do titular mesmo que o
+    // cadastro tenha ficado com outro número — senão ela segue como lead.
+    const doLead = await this.prisma.db.$queryRaw<{ id: string; nome: string }[]>(
+      Prisma.sql`select t.id, t.nome from leads l join titulares t on t.id = l."titularId" where t."deletedAt" is null and regexp_replace(coalesce(l.telefone, ''), '\\D', '', 'g') in (${Prisma.join(variantes)}) order by l."createdAt" desc limit 1`,
+    );
+    return doLead[0] ?? null;
   }
 
   // Lead do funil, ainda não promovido a titular, dono do número (doc 02 §34.3):

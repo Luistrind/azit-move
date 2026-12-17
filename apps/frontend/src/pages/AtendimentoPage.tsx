@@ -148,7 +148,7 @@ export function AtendimentoPage() {
         if (s.cliente) {
           setNome(s.cliente.nome ?? '');
           setCpf(s.cliente.cpf ?? '');
-          setTelefone(s.cliente.telefone ?? '');
+          setTelefone(mascararTelefone(s.cliente.telefone ?? ''));
           if (s.cliente.titularId) {
             const det = await titularService.detalhe(s.cliente.titularId);
             setTitular(det.titular);

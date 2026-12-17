@@ -44,6 +44,9 @@ export class TitularService {
 
   async criar(dto: CriarTitularDto): Promise<TitularApi> {
     const cpfCnpj = limparDocumento(dto.cpfCnpj);
+    if (!normalizarWhatsapp(dto.whatsapp)) {
+      throw new UnprocessableEntityException({ erro: 'whatsapp_invalido', mensagem: 'WhatsApp inválido: informe DDD + número (ex.: 27 99471-1501)' });
+    }
     await this.garantirDocumentoLivre(cpfCnpj);
 
     const titular = await this.prisma.db.titular.create({

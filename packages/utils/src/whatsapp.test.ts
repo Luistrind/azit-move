@@ -19,6 +19,7 @@ import {
   textoLembrete,
   textoLembretePix,
   variantesWhatsapp,
+  whatsappSemDdi,
   variaveisLembrete,
   variaveisLembretePix,
 } from './whatsapp';
@@ -39,6 +40,22 @@ describe('número canônico (doc 02 §24 item 2)', () => {
     expect(normalizarWhatsapp('')).toBeNull();
     expect(normalizarWhatsapp(null)).toBeNull();
     expect(normalizarWhatsapp('12345')).toBeNull();
+  });
+  it('recusa o número com o 55 do DDI no lugar do DDD (caso Weverton, 17/12)', () => {
+    // "5517992145313" cortado em 11 dígitos pela máscara antiga
+    expect(normalizarWhatsapp('55179921453')).toBeNull();
+    expect(normalizarWhatsapp('(55) 27998-0036')).toBeNull();
+    // celular de verdade com DDD 55 (RS) continua valendo
+    expect(normalizarWhatsapp('55991234567')).toBe('5555991234567');
+    // DDD com zero não existe
+    expect(normalizarWhatsapp('10987654321')).toBeNull();
+  });
+  it('tira o DDI do número colado, nunca os últimos dígitos', () => {
+    expect(whatsappSemDdi('5517992145313')).toBe('17992145313');
+    expect(whatsappSemDdi('+55 (27) 99800-3619')).toBe('27998003619');
+    expect(whatsappSemDdi('27998003619')).toBe('27998003619');
+    expect(whatsappSemDdi('2799')).toBe('2799');
+    expect(whatsappSemDdi(null)).toBe('');
   });
   it('variantes cobrem com/sem DDI e com/sem nono dígito', () => {
     expect(variantesWhatsapp('5511987654321').sort()).toEqual(['11987654321', '1187654321', '5511987654321', '551187654321'].sort());

@@ -1,3 +1,5 @@
+import { whatsappSemDdi } from '@azit/utils';
+
 // Máscaras brasileiras de digitação (proposta UX, padrão P5 — componente único).
 // Todas recebem o texto cru do input e devolvem o texto formatado.
 
@@ -19,8 +21,10 @@ export function mascararCpfCnpj(valor: string): string {
     .replace(/(\d{4})(\d{1,2})$/, '$1-$2');
 }
 
+// Com DDI colado ("+55 17 99214-5313" ou o número da conversa) tira o 55 da
+// frente — antes cortava os dois últimos dígitos (caso Weverton, 17/12).
 export function mascararTelefone(valor: string): string {
-  const d = valor.replace(/\D/g, '').slice(0, 11);
+  const d = whatsappSemDdi(valor);
   if (d.length <= 10) {
     return d.replace(/(\d{2})(\d)/, '($1) $2').replace(/(\d{4})(\d{1,4})$/, '$1-$2');
   }
