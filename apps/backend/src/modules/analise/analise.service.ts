@@ -1337,15 +1337,27 @@ export class AnaliseService implements OnModuleInit {
     // Fluxo único (doc 02 §31.7): aprovado o cadastro, o próximo passo é
     // confirmar o veículo — o Comercial fica sabendo na hora.
     // Aviso não derruba a liberação.
+    // Aprovado por modelo de referência e sem carro (doc 02 §31): o cliente vai
+    // para a lista de espera — o aviso diz isso e leva para a lista.
     try {
+      const prop = await this.prisma.db.proposta.findFirst({ where: { id: a.propostaId }, select: { referenciaId: true, ativoId: true } });
+      const naFila = !!prop?.referenciaId && !prop.ativoId;
       await this.prisma.db.notificacao.create({
-        data: {
-          titulo: 'Cadastro aprovado — confirme o veículo',
-          corpo: 'A análise liberou a proposta. Confirme o carro que o cliente vai levar para liberar o contrato.',
-          rota: `/propostas/${a.propostaId}`,
-          tipo: 'INFO',
-          area: 'COMERCIAL',
-        },
+        data: naFila
+          ? {
+              titulo: 'Cadastro aprovado — cliente na lista de espera',
+              corpo: 'A análise liberou a proposta por modelo de referência. Quando chegar um carro, escolha-o na lista de espera para liberar o contrato.',
+              rota: '/lista-espera',
+              tipo: 'INFO',
+              area: 'COMERCIAL',
+            }
+          : {
+              titulo: 'Cadastro aprovado — confirme o veículo',
+              corpo: 'A análise liberou a proposta. Confirme o carro que o cliente vai levar para liberar o contrato.',
+              rota: `/propostas/${a.propostaId}`,
+              tipo: 'INFO',
+              area: 'COMERCIAL',
+            },
       });
     } catch {
       /* segue: a proposta já mostra o passo seguinte */
