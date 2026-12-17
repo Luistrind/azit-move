@@ -3582,8 +3582,21 @@ tela mostra o motivo.
   token da fatura. O texto é provisório até a revisão do jurídico/V4 (§32.10 item 3) e segue o
   vocabulário de 24/10 (sem "financiar", "taxa", "juros").
 - **Consentimento**: o titular precisa ter aceitado receber avisos por WhatsApp. Conferir com
-  o jurídico se o contrato atual cobre isso. Até lá o lembrete **nasce desligado por titular**;
-  ligar é ato do operador na ficha, com registro de quem ligou e quando (e de quem desligou).
+  o jurídico se o contrato atual cobre isso. ~~Até lá o lembrete nasce desligado por titular~~
+  (regra original, substituída em 17/12/2026).
+- **Nasce ligado (decisão Luís, 2026-12-17)**: o lembrete **liga sozinho no dia zero do contrato**
+  (quando o cronograma nasce: ativação pela entrada, novação, crédito avulso). Na ficha aparece
+  "Ligado automaticamente (contrato ativo)". O operador continua podendo **desligar** na ficha, com
+  registro de quem e quando; quem foi desligado à mão **não é religado** por um contrato novo. Os
+  clientes já ativos que ficaram desligados (entraram depois do lote de 22/11) foram ligados de uma
+  vez pela migração de 17/12, exceto os desligados à mão. Motivo: um cliente ativo estava sem
+  lembrete e o Luís esperava que todos nascessem ligados.
+- **Número do cadastro (correção 17/12/2026)**: o número só vale se for celular brasileiro
+  plausível — DDD sem zero e, com 9 dígitos depois do DDD, começando em 9 (`normalizarWhatsapp`).
+  A tela do atendimento cortava o número colado com o DDI ("5517992145313" virava
+  "(55) 17992-1453"), e o lembrete ia para um número que não existe. Agora a tela tira o 55 da
+  frente, e o cadastro recusa o número que não for plausível. Os cadastros já gravados assim foram
+  corrigidos pelo número da conversa (`deploy/sql/acerto-whatsapp-cortado.sql`).
 
 ### 28.4 Registro e tela
 
@@ -4922,6 +4935,10 @@ Calculadas na leitura, pelo cadastro de agora, por uma função única (`etiquet
 
 Na precedência vem primeiro o titular: se o número bate com um titular, a etiqueta sai dos contratos dele, e o
 lead só é olhado quando não há titular. O número do lead é comparado em todas as formas, como no §24 item 2.
+
+**Lead que virou titular (correção 17/12/2026)**: se o número não bate com o cadastro de nenhum titular, mas
+bate com um lead que já foi promovido (o lead guarda o titular), a conversa passa a ser desse titular e a
+etiqueta sai dos contratos dele. Antes ela continuava como Lead quando o cadastro ficou com outro número.
 
 **Etiquetas livres** (criadas pelo operador): **fora desta fase**. É o padrão conservador, porque o Luís não
 respondeu a pergunta 2.

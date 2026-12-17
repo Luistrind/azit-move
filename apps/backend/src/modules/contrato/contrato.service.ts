@@ -607,6 +607,24 @@ export class ContratoService {
         }
       }
     }
+    // Dia zero = o cliente passa a receber os lembretes de parcela pelo
+    // WhatsApp (doc 02 §28.3, decisão Luís 17/12: nasce LIGADO). Quem o
+    // operador já desligou na ficha continua desligado.
+    await this.ligarLembreteNoDiaZero(tx, p.contaId);
+  }
+
+  private async ligarLembreteNoDiaZero(tx: TxEstendido, contaId: string): Promise<void> {
+    const conta = await tx.conta.findFirst({ where: { id: contaId }, select: { titularId: true } });
+    if (!conta) return;
+    const titularId = conta.titularId;
+    const agora = new Date();
+    const cfg = await tx.lembreteTitular.findUnique({ where: { titularId }, select: { ativo: true, desligadoEm: true } });
+    if (!cfg) {
+      await tx.lembreteTitular.create({ data: { titularId, ativo: true, ligadoEm: agora } });
+    } else if (!cfg.ativo && !cfg.desligadoEm) {
+      // registro criado por outra decisão (aviso do Asaas), sem ninguém ter desligado o lembrete
+      await tx.lembreteTitular.update({ where: { titularId }, data: { ativo: true, ligadoEm: agora } });
+    }
   }
 
   // Produto ADICIONAL numa conta que JÁ fatura herda o DIA do ciclo (correção

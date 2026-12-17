@@ -15,7 +15,7 @@ type Msg = {
   status: string | null; falhaMotivo: string | null; usuarioId: string | null; momento: Date; lidaEm: Date | null;
 };
 
-export function montar(opts: { envio?: ResultadoEnvioWhatsapp; lembretes?: Record<string, unknown>[]; leads?: string[]; statusContrato?: string; decisao?: DecisaoEnvioWhatsapp } = {}) {
+export function montar(opts: { envio?: ResultadoEnvioWhatsapp; lembretes?: Record<string, unknown>[]; leads?: string[]; leadsPromovidos?: string[]; statusContrato?: string; decisao?: DecisaoEnvioWhatsapp } = {}) {
   const msgs: Msg[] = [];
   let seq = 0;
   const casa = (m: Msg, where: Record<string, unknown>) =>
@@ -76,6 +76,8 @@ export function montar(opts: { envio?: ResultadoEnvioWhatsapp; lembretes?: Recor
       // leadDoNumero: lead do funil com telefone cadastrado (opts.leads = números canônicos).
       $queryRaw: async (sql: Prisma.Sql) => {
         const valores = sql.values as string[];
+        // lead que virou titular (17/12): número do lead, titular com outro número no cadastro
+        if (sql.strings.join('').includes('join titulares')) return (opts.leadsPromovidos ?? []).some((n) => valores.includes(n)) ? [{ id: 't1', nome: 'João Pedro' }] : [];
         if (sql.strings.join('').includes('from leads')) return (opts.leads ?? []).some((n) => valores.includes(n)) ? [{ id: 'lead1', nome: 'Carla Lead' }] : [];
         return valores.includes('1187654321') ? [{ id: 't1', nome: 'João Pedro' }] : [];
       },
@@ -295,6 +297,13 @@ describe('Conversas como atendimento — lista e etiquetas (doc 02 §34.2/§34.3
     const t = await m.service.conversa('5511987654321');
     expect(t).toMatchObject({ etiqueta: 'EX_CLIENTE', contaId: 'conta1', contratos: [] });
     expect(t.historico).toEqual([expect.objectContaining({ numero: '202611001', status: 'ENCERRADO', ativo: 'Chevrolet Onix · ABC1D23' })]);
+  });
+
+  it('lead que virou cliente: a conversa passa a ser do titular mesmo com outro número no cadastro (17/12)', async () => {
+    const m = montar({ leads: ['5517992145313'], leadsPromovidos: ['5517992145313'], statusContrato: 'ATIVO' });
+    await m.mensagens.registrarEntradas(entrada('wamid.1', 'quero um carro', new Date(), '5517992145313'));
+    const lista = await m.service.listar();
+    expect(lista.map((c) => [c.numero, c.etiqueta, c.titular?.id ?? null, c.lead?.id ?? null])).toEqual([['5517992145313', 'CLIENTE', 't1', null]]);
   });
 });
 

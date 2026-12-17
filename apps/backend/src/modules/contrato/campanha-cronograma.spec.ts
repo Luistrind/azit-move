@@ -8,7 +8,7 @@ import { ContratoService } from './contrato.service';
 
 const dec = (v: number) => new Prisma.Decimal(v);
 
-function montar(contrato: Record<string, unknown>) {
+function montar(contrato: Record<string, unknown>, lembrete: { ativo: boolean; desligadoEm: Date | null } | null = null) {
   const itens: { tipo: string; descricao: string; valor: string; parcelaId?: string }[] = [];
   let parcelasGravadas: { numero: number; valorNominal: string }[] = [];
   let seq = 0;
@@ -28,6 +28,8 @@ function montar(contrato: Record<string, unknown>) {
     itemFatura: { create: jest.fn().mockImplementation(async ({ data }) => { itens.push(data); }) },
     itemContratado: { findMany: jest.fn().mockResolvedValue([]) },
     contratoCredito: { update: jest.fn().mockResolvedValue({}) },
+    conta: { findFirst: jest.fn().mockResolvedValue({ titularId: 't1' }) },
+    lembreteTitular: { findUnique: jest.fn().mockResolvedValue(lembrete), create: jest.fn().mockResolvedValue({}), update: jest.fn() },
   };
   const prisma = {
     db: {
@@ -38,7 +40,7 @@ function montar(contrato: Record<string, unknown>) {
       $transaction: jest.fn().mockImplementation((fn: (t: typeof tx) => Promise<void>) => fn(tx)),
     },
   };
-  return { service: new ContratoService(prisma as never), itens, parcelas: () => parcelasGravadas };
+  return { service: new ContratoService(prisma as never), itens, parcelas: () => parcelasGravadas, tx };
 }
 
 describe('Cronograma com semanas iniciais da campanha (doc 02 §4-A.3)', () => {
@@ -68,5 +70,35 @@ describe('Cronograma com semanas iniciais da campanha (doc 02 §4-A.3)', () => {
     expect(daP1).toEqual([expect.objectContaining({ tipo: 'PRINCIPAL', valor: '489.90', descricao: expect.stringContaining('1/12 · valor promocional') })]);
     const daP9 = itens.filter((i) => i.parcelaId === 'p9');
     expect(daP9.map((i) => [i.tipo, i.valor])).toEqual([['PRINCIPAL', '785.91'], ['SERVICO', '50.00']]);
+  });
+});
+
+describe('Lembrete de parcela nasce ligado no dia zero (doc 02 §28.3, 17/12)', () => {
+  const contrato = {
+    id: 'c2', contaId: 'conta-1', ativoId: null, numeroParcelas: 4, periodicidade: 'SEMANAL',
+    valorTotal: dec(1000 + 4 * 500), valorEntrada: dec(1000), valorParcelaInicial: dec(500),
+    semanasIniciais: null, valorSemanaInicial: null,
+    dataPrimeiraParcela: new Date(Date.now() + 7 * 86_400_000), entradaParcelada: false,
+    catalogoVersaoRef: null, snapshotJson: null,
+    itensContratados: [{ id: 'item-1', descricao: 'Compra Parcelada', credor: 'AZIT' }],
+  };
+
+  it('sem registro: liga pelo sistema (sem operador)', async () => {
+    const { service, tx } = montar(contrato);
+    await service.ativarComCronograma('c2');
+    expect(tx.lembreteTitular.create).toHaveBeenCalledWith({ data: { titularId: 't1', ativo: true, ligadoEm: expect.any(Date) } });
+  });
+
+  it('registro desligado só por causa do aviso do Asaas: liga', async () => {
+    const { service, tx } = montar(contrato, { ativo: false, desligadoEm: null });
+    await service.ativarComCronograma('c2');
+    expect(tx.lembreteTitular.update).toHaveBeenCalledWith({ where: { titularId: 't1' }, data: { ativo: true, ligadoEm: expect.any(Date) } });
+  });
+
+  it('desligado à mão pelo operador: continua desligado', async () => {
+    const { service, tx } = montar(contrato, { ativo: false, desligadoEm: new Date('2026-12-01T12:00:00Z') });
+    await service.ativarComCronograma('c2');
+    expect(tx.lembreteTitular.create).not.toHaveBeenCalled();
+    expect(tx.lembreteTitular.update).not.toHaveBeenCalled();
   });
 });

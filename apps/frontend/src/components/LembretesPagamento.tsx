@@ -91,10 +91,10 @@ export function LembretesPagamento({ titularId }: { titularId: string }) {
 
   const { lembrete, avisoAsaas, canal } = d;
   const estadoLembrete = lembrete.ativo
-    ? `Ligado${lembrete.ligadoPor ? ` por ${lembrete.ligadoPor}` : ''}${lembrete.ligadoEm ? ` em ${quando(lembrete.ligadoEm)}` : ''}.`
+    ? `Ligado${lembrete.ligadoPor ? ` por ${lembrete.ligadoPor}` : ' automaticamente (contrato ativo)'}${lembrete.ligadoEm ? ` em ${quando(lembrete.ligadoEm)}` : ''}.`
     : lembrete.desligadoEm
       ? `Desligado${lembrete.desligadoPor ? ` por ${lembrete.desligadoPor}` : ''} em ${quando(lembrete.desligadoEm)}.`
-      : 'Desligado — nunca foi ligado para este titular.';
+      : 'Desligado — liga sozinho quando um contrato deste titular ficar ativo.';
   const estadoAsaas = avisoAsaas.desligado
     ? `Desligado${avisoAsaas.alteradoPor ? ` por ${avisoAsaas.alteradoPor}` : ''}${avisoAsaas.alteradoEm ? ` em ${quando(avisoAsaas.alteradoEm)}` : ''}${avisoAsaas.pendente ? ' — vale quando o cliente for criado no Asaas' : ''}.`
     : avisoAsaas.alteradoEm

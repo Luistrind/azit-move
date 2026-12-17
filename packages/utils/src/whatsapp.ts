@@ -14,14 +14,26 @@ import { formatCurrency, primeiroNome } from './formatters';
 // WhatsApp → forma CANÔNICA: 55 + DDD + celular COM o nono dígito, só dígitos.
 // A Meta às vezes informa números brasileiros sem o nono dígito (wa_id de 12
 // dígitos); a conversa precisa casar com o cadastro e com os lembretes
-// enviados. Devolve null se não for um número brasileiro plausível.
+// enviados. Devolve null se não for um número brasileiro plausível: DDD sem
+// zero e, com 9 dígitos depois do DDD, celular começando em 9 (17/12: o
+// cadastro aceitava "(55) 17992-1453", que é o 55 do DDI no lugar do DDD com
+// os dois últimos dígitos cortados — o lembrete ia para um número que não existe).
 export function normalizarWhatsapp(bruto: string | null | undefined): string | null {
   let d = (bruto ?? '').replace(/\D/g, '');
   if (d.length === 10 || d.length === 11) d = `55${d}`;
-  if (!/^55\d{10,11}$/.test(d)) return null;
+  if (!/^55[1-9][1-9]\d{8,9}$/.test(d)) return null;
   // 55 + DDD + 8 dígitos começando em 6–9 = celular sem o nono dígito.
   if (d.length === 12 && /[6-9]/.test(d[4])) d = `${d.slice(0, 4)}9${d.slice(4)}`;
+  if (d.length === 13 && d[4] !== '9') return null;
   return d;
+}
+
+// Número digitado ou colado na tela → só DDD + número (até 11 dígitos). Quem
+// cola o número com o DDI ("+55 17 99214-5313", ou o número da conversa do
+// WhatsApp) perde o 55 da frente, nunca os últimos dígitos.
+export function whatsappSemDdi(bruto: string | null | undefined): string {
+  const d = (bruto ?? '').replace(/\D/g, '');
+  return (d.length > 11 && d.startsWith('55') ? d.slice(2) : d).slice(0, 11);
 }
 
 // Formas em que o MESMO número pode estar gravado no cadastro (com/sem DDI,
