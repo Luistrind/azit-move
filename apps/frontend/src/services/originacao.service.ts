@@ -73,12 +73,20 @@ export interface PropostaEspera {
   veiculoAtribuidoEm: string | null;
   veiculoConferidoEm: string | null;
   ajuste: AjusteVeiculo | null;
+  // Pedido de confirmação do veículo na Central (doc 02 §31.7).
+  pedidoAprovacaoId?: string | null;
   // Carro atribuído ainda em preparação (doc 02 §25.8).
   preparacaoVeiculo?: AlertaPreparacao | null;
 }
 export interface AjusteVeiculo {
   ativoId: string;
   ativoRotulo: string;
+  baseRotulo?: string;
+  numeroParcelasAprovado?: number;
+  motivo?: string;
+  motivoTexto?: string | null;
+  aprovacaoId?: string;
+  status?: 'pendente' | 'aprovada' | 'reprovada' | 'cancelada';
   valorAvista: number;
   valorFipeReferencia: number | null;
   parcelaBase: number;
@@ -136,6 +144,11 @@ export interface PropostaDetalhe {
   veiculoAtribuidoEm?: string | null;
   veiculoConferidoEm?: string | null;
   ajusteVeiculo?: AjusteVeiculo | null;
+  // Confirmação do veículo antes do contrato — fluxo único (doc 02 §31.7).
+  situacaoVeiculo?: 'aguardando_confirmacao' | 'aguardando_aprovacao' | 'confirmado';
+  situacaoVeiculoRotulo?: string;
+  veiculoReservado?: boolean;
+  pedidoVeiculo?: { aprovacaoId: string; pedidoEm: string; motivo: string | null } | null;
   // Carro ainda em preparação (doc 02 §25.8): alerta e trava da formalização (motivo).
   preparacaoVeiculo?: AlertaPreparacao | null;
   titular: { id: string; nome: string; cpfCnpj: string; whatsapp: string };
@@ -282,12 +295,14 @@ export const originacaoService = {
     const { data } = await api.get('/api/v1/propostas/lista-espera');
     return data;
   },
-  async atribuirVeiculo(propostaId: string, ativoId: string): Promise<PropostaDetalhe> {
-    const { data } = await api.post(`/api/v1/propostas/${propostaId}/atribuir-veiculo`, { ativoId });
+  // Confirmação do veículo (doc 02 §31.7): mesmo carro e preço confirma direto;
+  // outro carro pede aprovação na Central (motivo obrigatório).
+  async confirmarVeiculo(propostaId: string, body: { ativoId: string; motivo?: string; motivoTexto?: string }): Promise<PropostaDetalhe> {
+    const { data } = await api.post(`/api/v1/propostas/${propostaId}/confirmar-veiculo`, body);
     return data;
   },
-  async conferirVeiculo(propostaId: string, body: { confirmar: boolean; observacao?: string }): Promise<PropostaDetalhe> {
-    const { data } = await api.post(`/api/v1/propostas/${propostaId}/conferir-veiculo`, body);
+  async cancelarPedidoVeiculo(propostaId: string): Promise<PropostaDetalhe> {
+    const { data } = await api.post(`/api/v1/propostas/${propostaId}/cancelar-pedido-veiculo`);
     return data;
   },
   // Tela 3 — cenário personalizado (bloqueios de entrada/prazo no backend).

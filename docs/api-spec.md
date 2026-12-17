@@ -1625,15 +1625,26 @@ Detalhe da proposta: `ativo` pode ser nulo; `referencia`, `veiculo` (rótulo ún
   `{ id, titular, referencia, ativo, valorEntrada, valorParcela, numeroParcelas, frequencia, foraParametro,
   analiseId, aprovadaEm, validaAte (+60 dias), diasRestantes, situacao: na_fila | em_conferencia | pronta |
   expirada, ajuste }`.
-- `POST /propostas/:id/atribuir-veiculo { ativoId }` (ADMIN/OPERADOR): reserva o ativo (`RESERVADO`),
-  recalcula a condição com o carro real e guarda em `conferenciaVeiculo` (não sobrescreve a proposta);
-  aprovação vencida refaz a Camada 1; avisa a área Análise. 422: `ativo_indisponivel`, `ativo_sem_valor`,
-  `ja_atribuido`, `camada1_reprovada`.
-- `POST /propostas/:id/conferir-veiculo { confirmar, observacao? }`: `true` aplica o ajuste (parcela,
-  adicional de proteção, nº de parcelas, fora de parâmetro) e carimba `veiculoConferidoEm`; `false` solta o
-  ativo e devolve a proposta à fila.
-- `POST /propostas/:id/formalizar` passa a exigir ativo e, se por referência, conferência (`sem_veiculo`,
-  `veiculo_nao_conferido`).
+- ~~`atribuir-veiculo` / `conferir-veiculo`~~ — **substituídos em 2026-12-16** pela confirmação do veículo
+  (fluxo único, doc 02 §31.7), abaixo.
+- `POST /propostas/:id/confirmar-veiculo { ativoId, motivo?, motivoTexto? }` (ADMIN/OPERADOR): proposta
+  `APROVADA`/`EM_FORMALIZACAO` sem contrato. **Mesmo carro da base e mesmo preço** → reserva o carro para a
+  proposta e carimba `veiculoConferidoEm` (auditoria `veiculo_confirmado`). **Carro diferente ou preço
+  mudado** → `motivo` obrigatório (`cliente_pediu | carro_indisponivel | problema_carro | carro_chegou |
+  outro`; `outro` exige `motivoTexto`), recalcula com a **mesma entrada em reais** e o mesmo prazo, reserva o
+  carro escolhido e abre a solicitação `confirmacao_veiculo` na Central (valor = venda do carro escolhido); a
+  proposta só muda quando a Central aprova. Aprovação vencida refaz a Camada 1. 422: `pedido_pendente`,
+  `ativo_indisponivel`, `reservado_outra`, `ativo_sem_valor`, `motivo_obrigatorio`, `ja_confirmado`, `estado_invalido`,
+  `camada1_reprovada`.
+- `POST /propostas/:id/cancelar-pedido-veiculo` (ADMIN/OPERADOR): cancela a solicitação pendente e solta o carro
+  escolhido (o confirmado antes, se houver, continua reservado). 422 `sem_pedido`.
+- `GET /propostas/:id` ganha `situacaoVeiculo` (`aguardando_confirmacao | aguardando_aprovacao | confirmado`),
+  `situacaoVeiculoRotulo`, `veiculoReservado` e `pedidoVeiculo { aprovacaoId, pedidoEm, motivo } | null`;
+  `GET /lista-espera` ganha `pedidoAprovacaoId`.
+- `POST /propostas/:id/formalizar` exige o veículo **confirmado e reservado para a proposta**:
+  `veiculo_aguardando_aprovacao`, `veiculo_nao_confirmado`, `veiculo_nao_reservado`. Fora do parâmetro aceita
+  também a `confirmacao_veiculo` aprovada com `foraParametro`.
+- Cancelar um contrato não efetivado devolve o carro a `RESERVADO` para a proposta (não a Disponível).
 
 **Ativos**: status `reservado` nos filtros/atualização; `AtivoApi.reserva = { propostaId, titularNome, em } | null`.
 

@@ -21,6 +21,7 @@ import { ROTULO_SITUACAO_PROPOSTA as LABEL_STATUS } from '../lib/rotulos';
 import { FERRAMENTAS_TESTE } from '../lib/ambiente';
 import { BotaoArea } from '../components/BotaoArea';
 import { AlertaPreparacao } from '../components/AlertaPreparacao';
+import { BlocoConfirmacaoVeiculo } from '../components/ConfirmacaoVeiculo';
 import { BotaoEntradaPagaFora } from '../components/EntradaPagaFora';
 import { BotaoCobrancaEntrada, QuadroCobrancaEmitida } from '../components/CobrancaEntrada';
 import { AreaSistema } from '@azit/types';
@@ -103,22 +104,6 @@ export function PropostaDetalhePage() {
 
   const q = useQuery({ queryKey: ['proposta', id], queryFn: () => originacaoService.detalheProposta(id), enabled: !!id });
   const p = q.data;
-  // Conferência do carro real (doc 02 §31.4 passo 4) — também daqui, para quem decide.
-  const [ocupadoVeiculo, setOcupadoVeiculo] = useState(false);
-  async function conferirVeiculo(confirmar: boolean) {
-    const observacao = confirmar ? undefined : (window.prompt('Motivo da devolução (opcional):') ?? undefined);
-    setOcupadoVeiculo(true);
-    try {
-      await originacaoService.conferirVeiculo(id, { confirmar, observacao: observacao || undefined });
-      toast.sucesso(confirmar ? 'Veículo confirmado — a proposta segue para o contrato.' : 'Veículo devolvido ao estoque; a proposta voltou à fila.');
-      await q.refetch();
-      await queryClient.invalidateQueries({ queryKey: ['lista-espera'] });
-    } catch (e) {
-      toast.erro(mensagemErro(e));
-    } finally {
-      setOcupadoVeiculo(false);
-    }
-  }
   const contratoId = q.data?.contratoGeradoId ?? undefined;
   const pacote = useQuery({ queryKey: ['pacote-status', id], queryFn: () => originacaoService.statusPacote(id), enabled: !!contratoId });
 
@@ -173,6 +158,16 @@ export function PropostaDetalhePage() {
   const precisaGarantidor = !!p?.parecer?.exigeGarantidor && !hasGarantidor && p?.status !== 'convertida';
   const aprovada = !!p && ['aprovada', 'em_formalizacao', 'convertida'].includes(p.status);
   const podeFormalizar = aprovada && !p?.contratoGeradoId && !precisaGarantidor;
+  // Fluxo único (doc 02 §31.7): sem veículo confirmado e reservado, sem contrato.
+  const motivoVeiculo = !p || p.contratoGeradoId
+    ? null
+    : p.situacaoVeiculo === 'aguardando_aprovacao'
+      ? 'O veículo escolhido aguarda aprovação na Central'
+      : p.situacaoVeiculo !== 'confirmado'
+        ? 'Confirme o veículo antes de gerar o contrato'
+        : !p.veiculoReservado
+          ? 'O carro não está mais reservado para esta proposta — confirme de novo ou troque'
+          : null;
 
   // Passo "Análise" só quando a proposta ESTÁ em análise (status ou análise de
   // cadastro aberta) — antes, documentos completos bastavam e o stepper dizia
@@ -196,33 +191,18 @@ export function PropostaDetalhePage() {
     <div className="flex flex-col gap-[16px]">
       <Botao variante="fantasma" tamanho="sm" className="self-start !px-0" onClick={() => navigate('/propostas')}>← Voltar para Propostas</Botao>
 
-      {/* Lista de espera (doc 02 §31): sem carro ainda, ou carro atribuído aguardando a conferência da análise */}
-      {!p.ativo && !p.contratoGeradoId && (
-        <div className="rounded-[12px] p-[12px] text-[12.5px]" style={{ background: 'var(--info-bg)', border: '1px solid var(--info-fg)', color: 'var(--text-primary)' }}>
-          Proposta por <b>modelo de referência</b>: ainda não há veículo do estoque vinculado. {p.status === 'aprovada' ? <>Atribua um carro pela <Link to="/lista-espera" className="font-semibold underline">Lista de espera</Link> para seguir ao contrato.</> : 'Depois da aprovação ela entra na Lista de espera.'}
-        </div>
-      )}
+      {/* Confirmação do veículo antes do contrato — fluxo único (doc 02 §31.7). */}
+      <BlocoConfirmacaoVeiculo
+        p={p}
+        podeOperar={podeOperar}
+        onMudou={async () => {
+          await q.refetch();
+          await queryClient.invalidateQueries({ queryKey: ['lista-espera'] });
+          await queryClient.invalidateQueries({ queryKey: ['ativos'] });
+        }}
+      />
       {/* Carro em preparação (doc 02 §25.8): segue no funil com o alerta; contrato só depois de pronto. */}
       {!p.contratoGeradoId && <AlertaPreparacao alerta={p.preparacaoVeiculo} mostrarMotivo />}
-      {p.ativo && p.veiculoAtribuidoEm && !p.veiculoConferidoEm && (
-        <div className="flex flex-col gap-[8px] rounded-[12px] p-[12px] text-[12.5px]" style={{ background: 'var(--warn-bg)', border: '1px solid var(--warn-fg)', color: 'var(--text-primary)' }}>
-          <div>
-            Veículo <b>{p.ativo.rotulo}</b> atribuído e reservado — aguardando a <b>conferência da análise</b> antes do contrato.
-            {p.ajusteVeiculo && (
-              <span className="block tabular-nums" style={{ color: 'var(--text-body)' }}>
-                Parcela aprovada {formatCurrency(p.ajusteVeiculo.parcelaAprovada)} · com o carro real {formatCurrency(p.ajusteVeiculo.valorParcela)} ({p.ajusteVeiculo.numeroParcelas}×)
-                {p.ajusteVeiculo.foraParametro ? ` · fora do parâmetro: ${p.ajusteVeiculo.foraParametroMotivo}` : ''}
-              </span>
-            )}
-          </div>
-          {podeParecer && (
-            <div className="flex flex-wrap gap-[8px]">
-              <Botao variante="primaria" tamanho="sm" disabled={ocupadoVeiculo} onClick={() => void conferirVeiculo(true)}>Confirmar veículo</Botao>
-              <Botao variante="secundaria" tamanho="sm" disabled={ocupadoVeiculo} onClick={() => void conferirVeiculo(false)}>Devolver ao estoque</Botao>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Cabeçalho + Stepper */}
       <div className="rounded-card p-[18px]" style={card}>
@@ -687,12 +667,16 @@ export function PropostaDetalhePage() {
               </span>
               <Botao
                 variante="primaria"
-                disabled={ocupado || !!p.preparacaoVeiculo}
-                title={p.preparacaoVeiculo?.motivo}
+                disabled={ocupado || !!p.preparacaoVeiculo || !!motivoVeiculo}
+                title={motivoVeiculo ?? p.preparacaoVeiculo?.motivo}
                 onClick={() => run(async () => { const r = await originacaoService.formalizar(id, dataPrimeira || undefined, dataAtivacao || undefined); setDocumento(r.documento); })}
               >
                 Formalizar (gerar contrato)
               </Botao>
+              {/* Veículo ainda não confirmado/reservado (doc 02 §31.7): o motivo aparece. */}
+              {motivoVeiculo && (
+                <span className="basis-full text-[12px] font-semibold" style={{ color: 'var(--info-fg)' }}>{motivoVeiculo} (bloco no topo da proposta)</span>
+              )}
               {/* Carro em preparação (doc 02 §25.8): o contrato só sai depois de pronto. */}
               {p.preparacaoVeiculo && (
                 <span className="basis-full text-[12px] font-semibold" style={{ color: 'var(--info-fg)' }}>

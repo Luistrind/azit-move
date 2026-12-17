@@ -59,6 +59,7 @@ export interface DossieAnalise {
   conferenciaVeiculo: {
     propostaId: string;
     pendente: boolean;
+    aprovacaoId?: string | null;
     atribuidoEm: string;
     conferidoEm: string | null;
     parcelaAprovada: number;

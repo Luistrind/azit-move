@@ -788,8 +788,8 @@ export class AnaliseService implements OnModuleInit {
       observacaoVendedor: a.proposta.parecerOperador?.trim() || null,
       // Veículo da proposta (doc 02 §31.2): ativo real ou referência FIPE.
       veiculo: await this.blocoVeiculoComPreparacao(a.proposta),
-      // Conferência do carro real atribuído a uma proposta da lista de espera
-      // (doc 02 §31.4 passo 4) — o analista confirma ou devolve aqui mesmo.
+      // Veículo escolhido depois da aprovação (doc 02 §31.7): a decisão é da
+      // Central de Aprovações; a análise só acompanha aqui.
       conferenciaVeiculo: this.blocoConferencia(a.proposta),
       // Resumo do assistente (IA — 14/09): apoio ao analista, nunca decisão.
       resumoIa: (a.resumoIa as ResumoIa | null) ?? null,
@@ -1334,6 +1334,22 @@ export class AnaliseService implements OnModuleInit {
     await this.mudarStatus(analiseId, 'LIBERADO_PARA_FORMALIZACAO', usuarioId, 'Pacote mínimo completo');
     await this.statusProposta.sincronizar(a.propostaId, 'análise liberada para formalização', usuarioId);
     await this.auditar(usuarioId, 'analise_liberada', analiseId, undefined, { pacote });
+    // Fluxo único (doc 02 §31.7): aprovado o cadastro, o próximo passo é
+    // confirmar o veículo — o Comercial fica sabendo na hora.
+    // Aviso não derruba a liberação.
+    try {
+      await this.prisma.db.notificacao.create({
+        data: {
+          titulo: 'Cadastro aprovado — confirme o veículo',
+          corpo: 'A análise liberou a proposta. Confirme o carro que o cliente vai levar para liberar o contrato.',
+          rota: `/propostas/${a.propostaId}`,
+          tipo: 'INFO',
+          area: 'COMERCIAL',
+        },
+      });
+    } catch {
+      /* segue: a proposta já mostra o passo seguinte */
+    }
     return this.dossie(analiseId);
   }
 
@@ -1422,11 +1438,12 @@ export class AnaliseService implements OnModuleInit {
     conferenciaVeiculo: Prisma.JsonValue;
     valorParcela: Prisma.Decimal;
   }) {
-    if (!p.referenciaId || !p.veiculoAtribuidoEm) return null;
     const c = (p.conferenciaVeiculo ?? null) as Record<string, unknown> | null;
+    if (!p.veiculoAtribuidoEm || !c?.ativoId) return null;
     return {
       propostaId: p.id,
-      pendente: !p.veiculoConferidoEm,
+      pendente: c.status === 'pendente',
+      aprovacaoId: typeof c.aprovacaoId === 'string' ? c.aprovacaoId : null,
       atribuidoEm: p.veiculoAtribuidoEm.toISOString(),
       conferidoEm: p.veiculoConferidoEm?.toISOString() ?? null,
       parcelaAprovada: cent(p.valorParcela),

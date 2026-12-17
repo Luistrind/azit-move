@@ -191,16 +191,6 @@ export function AnalisePage() {
       if (ok) toast.sucesso(ok);
     } catch (e) { toast.erro(mensagemErro(e)); } finally { setOcupado(false); }
   }
-  // Ações que mexem na PROPOSTA (conferência do veículo, §29.4) e refletem no dossiê.
-  async function acaoProposta(fn: () => Promise<unknown>, ok?: string) {
-    setOcupado(true);
-    try {
-      await fn();
-      await refetch();
-      await qc.invalidateQueries({ queryKey: ['lista-espera'] });
-      if (ok) toast.sucesso(ok);
-    } catch (e) { toast.erro(mensagemErro(e)); } finally { setOcupado(false); }
-  }
 
   if (!d) return <div className="text-[13px]" style={{ color: 'var(--text-muted)' }}>Carregando análise…</div>;
 
@@ -321,23 +311,24 @@ export function AnalisePage() {
         )}
       </Bloco>
 
-      {/* Conferência do carro real (doc 02 §31.4 passo 4): passo curto — o analista
-          vê o veículo acima e a parcela nova contra a aprovada; confirma ou devolve. */}
+      {/* Carro escolhido depois da aprovação (doc 02 §31.7): a decisão é da Central
+          de Aprovações — a análise do cadastro não é refeita; aqui só acompanha. */}
       {d.conferenciaVeiculo && d.conferenciaVeiculo.pendente && (
-        <Bloco titulo="🔎 Conferir o veículo atribuído" tag={<span className="rounded-full px-[8px] py-[2px] text-[11px] font-bold" style={{ background: 'var(--warn-bg)', color: 'var(--warn-fg)' }}>aguardando sua confirmação</span>}>
+        <Bloco titulo="🔎 Veículo escolhido depois da aprovação" tag={<span className="rounded-full px-[8px] py-[2px] text-[11px] font-bold" style={{ background: 'var(--warn-bg)', color: 'var(--warn-fg)' }}>aguardando a Central</span>}>
           <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-4">
-            <Metrica label="Parcela aprovada" valor={moeda(d.conferenciaVeiculo.parcelaAprovada)} detalhe="pela referência FIPE" />
-            <Metrica label="Parcela com o carro real" valor={moeda(d.conferenciaVeiculo.ajuste?.valorParcela ?? null)} detalhe={d.conferenciaVeiculo.ajuste?.numeroParcelas ? `${d.conferenciaVeiculo.ajuste.numeroParcelas} parcelas` : undefined} destaque={(d.conferenciaVeiculo.ajuste?.valorParcela ?? 0) > d.conferenciaVeiculo.parcelaAprovada} />
-            <Metrica label="Valor do carro real" valor={moeda(d.conferenciaVeiculo.ajuste?.valorAvista ?? null)} detalhe={d.conferenciaVeiculo.ajuste?.valorFipeReferencia ? `referência era ${moeda(d.conferenciaVeiculo.ajuste.valorFipeReferencia)}` : undefined} />
-            <Metrica label="Atribuído em" valor={dataBR(d.conferenciaVeiculo.atribuidoEm)} detalhe={d.conferenciaVeiculo.ajuste?.camada1Renovada ? `Camada 1 refeita: ${d.conferenciaVeiculo.ajuste.camada1Renovada}` : undefined} />
+            <Metrica label="Parcela aprovada" valor={moeda(d.conferenciaVeiculo.parcelaAprovada)} detalhe="pela base da aprovação" />
+            <Metrica label="Parcela com o carro escolhido" valor={moeda(d.conferenciaVeiculo.ajuste?.valorParcela ?? null)} detalhe={d.conferenciaVeiculo.ajuste?.numeroParcelas ? `${d.conferenciaVeiculo.ajuste.numeroParcelas} parcelas` : undefined} destaque={(d.conferenciaVeiculo.ajuste?.valorParcela ?? 0) > d.conferenciaVeiculo.parcelaAprovada} />
+            <Metrica label="Valor do carro escolhido" valor={moeda(d.conferenciaVeiculo.ajuste?.valorAvista ?? null)} detalhe={d.conferenciaVeiculo.ajuste?.valorFipeReferencia ? `referência era ${moeda(d.conferenciaVeiculo.ajuste.valorFipeReferencia)}` : undefined} />
+            <Metrica label="Escolhido em" valor={dataBR(d.conferenciaVeiculo.atribuidoEm)} detalhe={d.conferenciaVeiculo.ajuste?.camada1Renovada ? `Camada 1 refeita: ${d.conferenciaVeiculo.ajuste.camada1Renovada}` : undefined} />
           </div>
           {d.conferenciaVeiculo.ajuste?.foraParametro && (
-            <div className="text-[12px]" style={{ color: 'var(--warn-fg)' }}>Com o carro real a condição fica fora do parâmetro: {d.conferenciaVeiculo.ajuste.foraParametroMotivo} — confirmar exigirá a aprovação de alçada antes do contrato.</div>
+            <div className="text-[12px]" style={{ color: 'var(--warn-fg)' }}>Com o carro escolhido a condição fica fora do parâmetro: {d.conferenciaVeiculo.ajuste.foraParametroMotivo} — o aviso aparece no pedido da Central.</div>
           )}
-          <div className="flex flex-wrap gap-[8px]">
-            <Botao variante="primaria" tamanho="sm" disabled={ocupado} onClick={() => void acaoProposta(() => originacaoService.conferirVeiculo(d.conferenciaVeiculo!.propostaId, { confirmar: true }), 'Veículo confirmado — a proposta segue para o contrato.')}>Confirmar veículo</Botao>
-            <Botao variante="secundaria" tamanho="sm" disabled={ocupado} onClick={() => { const obs = window.prompt('Motivo da devolução (opcional):') ?? undefined; void acaoProposta(() => originacaoService.conferirVeiculo(d.conferenciaVeiculo!.propostaId, { confirmar: false, observacao: obs || undefined }), 'Veículo devolvido ao estoque; a proposta voltou à fila.'); }}>Devolver ao estoque</Botao>
-          </div>
+          {d.conferenciaVeiculo.aprovacaoId && (
+            <LinkArea area={AreaSistema.APROVACOES} to={`/aprovacoes/${d.conferenciaVeiculo.aprovacaoId}`} className="text-[12px] font-semibold underline" style={{ color: 'var(--accent)' }}>
+              Abrir o pedido na Central de Aprovações
+            </LinkArea>
+          )}
         </Bloco>
       )}
 

@@ -19,6 +19,7 @@ import {
   entradaAVista,
   valorGlobalContrato,
   cobrancaCartaoEntrada,
+  TIPO_OPERACAO_CONFIRMACAO_VEICULO,
 } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { motivoPreparacaoPendente, preparacaoAbertaDo } from '../ativo/preparacao.regras';
@@ -136,7 +137,15 @@ export class FormalizacaoService {
           status: 'APROVADA',
         },
       });
-      if (!aprovada) {
+      // Carro trocado fora do parâmetro (doc 02 §31.7): quem aprovou a
+      // confirmação do veículo viu o aviso no dossiê — vale como a alçada.
+      const viaConfirmacao = aprovada
+        ? null
+        : await this.prisma.db.aprovacao.findFirst({
+            where: { tipoOperacao: TIPO_OPERACAO_CONFIRMACAO_VEICULO, referenciaTipo: 'proposta', referenciaId: propostaId, status: 'APROVADA', payload: { path: ['foraParametro'], equals: true } },
+            orderBy: { updatedAt: 'desc' },
+          });
+      if (!aprovada && !viaConfirmacao) {
         throw new UnprocessableEntityException({
           erro: 'fora_parametro_sem_aprovacao',
           mensagem:
@@ -165,21 +174,12 @@ export class FormalizacaoService {
     if (proposta.contratoGeradoId) {
       throw new UnprocessableEntityException({ erro: 'ja_formalizada', mensagem: 'Proposta já gerou contrato' });
     }
-    // Doc 02 §31.4: proposta por referência (lista de espera) só formaliza com o
-    // carro real atribuído E conferido pela análise.
-    if (!proposta.ativo) {
-      throw new UnprocessableEntityException({
-        erro: 'sem_veiculo',
-        mensagem: 'A proposta não tem veículo — atribua um ativo do estoque pela Lista de espera antes de formalizar',
-      });
-    }
-    if (proposta.referenciaId && !proposta.veiculoConferidoEm) {
-      throw new UnprocessableEntityException({
-        erro: 'veiculo_nao_conferido',
-        mensagem: 'O veículo atribuído ainda não foi conferido pela análise',
-      });
-    }
-    const ativo = proposta.ativo;
+    // Fluxo único (doc 02 §31.7, decisão Luís 16/12): toda proposta confirma o
+    // carro antes do contrato, e o carro precisa estar reservado PARA ELA — fecha
+    // a brecha de dois aprovados no mesmo carro.
+    const motivoVeiculo = await this.motivoVeiculoNaoPronto(proposta);
+    if (motivoVeiculo) throw new UnprocessableEntityException(motivoVeiculo);
+    const ativo = proposta.ativo!;
     // Carro ainda em preparação não gera contrato (doc 02 §25.8, decisão Luís 24/11).
     const preparacao = await preparacaoAbertaDo(this.prisma.db, ativo.id);
     if (preparacao) {
@@ -899,6 +899,31 @@ export class FormalizacaoService {
   // Dev: simula o pagamento da entrada (faz o papel do webhook PAYMENT_RECEIVED).
   async simularPagamentoAtivacao(contratoId: string) {
     return this.ativarPacotePorPagamento(contratoId);
+  }
+
+  // Motivo de o veículo ainda não permitir o contrato (null = pronto).
+  async motivoVeiculoNaoPronto(proposta: {
+    id: string;
+    veiculoConferidoEm: Date | null;
+    ativo: { id: string; status: string; reservadoPropostaId: string | null } | null;
+  }): Promise<{ erro: string; mensagem: string } | null> {
+    const pedido = await this.prisma.db.aprovacao.findFirst({
+      where: { tipoOperacao: TIPO_OPERACAO_CONFIRMACAO_VEICULO, referenciaTipo: 'proposta', referenciaId: proposta.id, status: 'PENDENTE' },
+      select: { id: true },
+    });
+    if (pedido) return { erro: 'veiculo_aguardando_aprovacao', mensagem: 'O veículo escolhido aguarda aprovação na Central — o contrato sai depois da decisão' };
+    if (!proposta.ativo || !proposta.veiculoConferidoEm) {
+      return { erro: 'veiculo_nao_confirmado', mensagem: 'Confirme o veículo antes de gerar o contrato' };
+    }
+    if (proposta.ativo.status !== 'RESERVADO' || proposta.ativo.reservadoPropostaId !== proposta.id) {
+      return {
+        erro: 'veiculo_nao_reservado',
+        mensagem: proposta.ativo.status === 'RESERVADO' || proposta.ativo.status === 'EM_CONTRATO'
+          ? 'O carro desta proposta foi para outra pessoa — troque o veículo antes de gerar o contrato'
+          : 'O carro não está mais reservado para esta proposta — confirme o veículo de novo',
+      };
+    }
+    return null;
   }
 
   private naoEncontrada() {

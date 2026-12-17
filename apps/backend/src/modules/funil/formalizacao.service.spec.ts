@@ -152,3 +152,30 @@ describe('FormalizacaoService.ativar — entrada no cartão (14/12)', () => {
     expect(recusa.asaas.criarCobranca).not.toHaveBeenCalled();
   });
 });
+
+// Fluxo único (doc 02 §31.7, 16/12): o contrato só sai com o veículo
+// confirmado e reservado PARA a proposta — fecha a brecha de dois aprovados no
+// mesmo carro.
+describe('FormalizacaoService.motivoVeiculoNaoPronto — confirmação do veículo (16/12)', () => {
+  function svc(pendente: unknown = null) {
+    const prisma = { db: { aprovacao: { findFirst: jest.fn().mockResolvedValue(pendente) } } };
+    return new FormalizacaoService(prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+  }
+  const reservado = { id: 'carro-1', status: 'RESERVADO', reservadoPropostaId: 'prop-1' };
+
+  it('confirmado e reservado para ela: pronto', async () => {
+    expect(await svc().motivoVeiculoNaoPronto({ id: 'prop-1', veiculoConferidoEm: new Date(), ativo: reservado })).toBeNull();
+  });
+  it('sem confirmação: pede para confirmar', async () => {
+    expect(await svc().motivoVeiculoNaoPronto({ id: 'prop-1', veiculoConferidoEm: null, ativo: { ...reservado, status: 'DISPONIVEL', reservadoPropostaId: null } }))
+      .toMatchObject({ erro: 'veiculo_nao_confirmado' });
+  });
+  it('carro foi para outra proposta: pede para trocar', async () => {
+    expect(await svc().motivoVeiculoNaoPronto({ id: 'prop-1', veiculoConferidoEm: new Date(), ativo: { ...reservado, reservadoPropostaId: 'prop-2' } }))
+      .toMatchObject({ erro: 'veiculo_nao_reservado' });
+  });
+  it('pedido na Central: espera a decisão', async () => {
+    expect(await svc({ id: 'apv-1' }).motivoVeiculoNaoPronto({ id: 'prop-1', veiculoConferidoEm: new Date(), ativo: reservado }))
+      .toMatchObject({ erro: 'veiculo_aguardando_aprovacao' });
+  });
+});

@@ -28,14 +28,14 @@ export const criarPropostaSchema = z.object({
 });
 export type CriarPropostaDto = z.infer<typeof criarPropostaSchema>;
 
-// Lista de espera (doc 02 §31.4): atribuir um ativo do estoque e conferir o carro real.
-export const atribuirVeiculoSchema = z.object({ ativoId: z.string().min(1) });
-export type AtribuirVeiculoDto = z.infer<typeof atribuirVeiculoSchema>;
-export const conferirVeiculoSchema = z.object({
-  confirmar: z.boolean(),
-  observacao: z.string().trim().max(500).optional(),
+// Confirmação do veículo (doc 02 §31.7): o carro que o cliente leva; motivo
+// obrigatório quando o carro (ou o preço) muda — validado no service.
+export const confirmarVeiculoSchema = z.object({
+  ativoId: z.string().min(1),
+  motivo: z.enum(['cliente_pediu', 'carro_indisponivel', 'problema_carro', 'carro_chegou', 'outro']).optional(),
+  motivoTexto: z.string().trim().max(300).optional(),
 });
-export type ConferirVeiculoDto = z.infer<typeof conferirVeiculoSchema>;
+export type ConfirmarVeiculoDto = z.infer<typeof confirmarVeiculoSchema>;
 
 // 7.5 — transição de status no Kanban (movimentos livres válidos).
 export const patchStatusPropostaSchema = z.object({

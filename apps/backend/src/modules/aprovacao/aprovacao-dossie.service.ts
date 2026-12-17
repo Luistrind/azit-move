@@ -11,6 +11,8 @@ import {
   inicioHojeBrasilUTC,
   rotuloAtivo,
   rotuloVeiculoProposta,
+  rotuloMotivoTrocaVeiculo,
+  diasRestantesAprovacao,
 } from '@azit/utils';
 import { PrismaService } from '../../database/prisma.service';
 import { AprovacaoService } from './aprovacao.service';
@@ -106,7 +108,9 @@ export class AprovacaoDossieService {
       case 'rescisao':
         return this.detalheRescisao(base, referenciaId);
       case 'proposta':
-        return this.detalheProposta(base, referenciaId, titularId);
+        return tipo === 'confirmacao_veiculo'
+          ? this.detalheConfirmacaoVeiculo(base, referenciaId, titularId, payload)
+          : this.detalheProposta(base, referenciaId, titularId);
       case 'titulo_pagar':
         return this.detalheTitulo(base, referenciaId);
       case 'solicitacao_orcamento':
@@ -447,6 +451,64 @@ export class AprovacaoDossieService {
       },
     ];
     // Titular novo não tem conta; se já for cliente, o histórico vem junto.
+    const conta = titularId ? await this.prisma.db.conta.findFirst({ where: { titularId }, select: { id: true } }) : null;
+    return { ...base, blocos, conta: conta ? await this.contextoConta(conta.id) : null };
+  }
+
+  // Confirmação do veículo (doc 02 §31.7, 16/12): base aprovada × carro escolhido,
+  // lado a lado, com a condição recalculada (mesma entrada em reais).
+  private async detalheConfirmacaoVeiculo(base: DetalheDossie, propostaId: string, titularId: string | null, payload: unknown): Promise<DetalheDossie> {
+    const aj = (payload ?? {}) as {
+      ativoId?: string; ativoRotulo?: string; baseRotulo?: string; valorAvista?: number; valorAvistaAprovado?: number | null; valorFipeReferencia?: number | null;
+      valorParcela?: number; numeroParcelas?: number; adicionalProtecao?: number; valorEntrada?: number;
+      parcelaAprovada?: number; numeroParcelasAprovado?: number; adicionalProtecaoAprovado?: number;
+      foraParametro?: boolean; foraParametroMotivo?: string | null; motivo?: string; motivoTexto?: string | null; camada1Renovada?: string | null;
+    };
+    const p = await this.prisma.db.proposta.findFirst({
+      where: { id: propostaId },
+      select: {
+        frequencia: true, referenciaId: true,
+        analiseCadastro: { select: { liberadaEm: true } }, parecer: { select: { data: true } }, updatedAt: true,
+      },
+    });
+    const carros = await this.prisma.db.ativo.findMany({
+      where: { id: { in: [aj.ativoId].filter((x): x is string => !!x) } },
+      select: { id: true, anoModelo: true, quilometragemEntrada: true },
+    });
+    const novo = carros.find((c) => c.id === aj.ativoId);
+    const freq = p?.frequencia ? FREQ[p.frequencia] : null;
+    const brl = (v: number | null | undefined) => (v == null ? '—' : formatCurrency(v));
+    const aprovadaEm = p ? (p.analiseCadastro?.liberadaEm ?? p.parecer?.data ?? null) : null;
+    const dias = aprovadaEm ? diasRestantesAprovacao(aprovadaEm) : null;
+    const blocos: BlocoDossie[] = [
+      {
+        titulo: 'Carro aprovado × carro escolhido',
+        tabela: {
+          colunas: ['', 'Aprovado', 'Escolhido'],
+          linhas: [
+            { celulas: ['Veículo', aj.baseRotulo ?? '—', aj.ativoRotulo ?? '—'] },
+            { celulas: [p?.referenciaId ? 'Valor (FIPE da referência × venda)' : 'Valor de venda', brl(aj.valorFipeReferencia ?? aj.valorAvistaAprovado), brl(aj.valorAvista)] },
+            { celulas: ['Entrada (mantida em reais)', brl(aj.valorEntrada), brl(aj.valorEntrada)] },
+            { celulas: ['Parcela', `${aj.numeroParcelasAprovado ?? '—'}× ${brl(aj.parcelaAprovada)}`, `${aj.numeroParcelas ?? '—'}× ${brl(aj.valorParcela)}`], destaque: aj.valorParcela !== aj.parcelaAprovada },
+            { celulas: ['Proteção (adicional na parcela)', brl(aj.adicionalProtecaoAprovado), brl(aj.adicionalProtecao)] },
+          ],
+        },
+        nota: freq ? `Parcelas ${freq}s. Mesmo prazo, mesma frequência e mesma entrada da aprovação; a análise do cadastro não é refeita.` : undefined,
+      },
+      {
+        titulo: 'Pedido',
+        campos: [
+          { rotulo: 'Motivo', valor: aj.motivo ? rotuloMotivoTrocaVeiculo(aj.motivo, aj.motivoTexto) : '—' },
+          ...(novo ? [
+            { rotulo: 'Carro escolhido', valor: [novo.anoModelo ? `ano ${novo.anoModelo}` : null, novo.quilometragemEntrada != null ? `${novo.quilometragemEntrada.toLocaleString('pt-BR')} km na entrada` : null].filter(Boolean).join(' · ') || '—' },
+          ] : []),
+          { rotulo: 'Condição', valor: aj.foraParametro ? `Fora do parâmetro: ${aj.foraParametroMotivo ?? 'condição fora da política'}` : 'Dentro do parâmetro', tom: aj.foraParametro ? 'alerta' : 'ok' },
+          ...(dias != null ? [{ rotulo: 'Validade da aprovação do cadastro', valor: dias >= 0 ? `${dias} dia(s) restantes` : `vencida há ${-dias} dia(s)`, tom: (dias < 0 ? 'alerta' : dias <= 7 ? 'atencao' : undefined) as 'alerta' | 'atencao' | undefined }] : []),
+          ...(aj.camada1Renovada ? [{ rotulo: 'Nova consulta de cadastro (aprovação vencida)', valor: aj.camada1Renovada }] : []),
+        ],
+        nota: 'Aprovar troca o carro da proposta e solta o anterior; reprovar solta o carro escolhido e a proposta segue como estava.',
+      },
+    ];
     const conta = titularId ? await this.prisma.db.conta.findFirst({ where: { titularId }, select: { id: true } }) : null;
     return { ...base, blocos, conta: conta ? await this.contextoConta(conta.id) : null };
   }

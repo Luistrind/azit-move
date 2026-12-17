@@ -32,6 +32,7 @@ export * from './conferencia-asaas';
 export * from './entrada-paga-fora';
 export * from './rescisao';
 export * from './lista-espera';
+export * from './confirmacao-veiculo';
 export * from './acesso';
 export * from './reembolso-de-acordo';
 export * from './whatsapp';

@@ -11,7 +11,7 @@ export type SituacaoListaEspera = 'na_fila' | 'em_conferencia' | 'pronta' | 'exp
 
 export const ROTULO_SITUACAO_ESPERA: Record<SituacaoListaEspera, string> = {
   na_fila: 'Na fila',
-  em_conferencia: 'Veículo em conferência',
+  em_conferencia: 'Veículo aguardando aprovação',
   pronta: 'Pronta para contrato',
   expirada: 'Aprovação vencida',
 };
@@ -28,7 +28,7 @@ export function aprovacaoExpirada(aprovadaEm: Date | null, agora: Date = new Dat
 /**
  * Situação da proposta na lista de espera.
  * - na_fila: aprovada, sem ativo atribuído
- * - em_conferencia: ativo atribuído, analista ainda não confirmou
+ * - em_conferencia: carro escolhido, aguardando aprovação na Central (§31.7)
  * - pronta: ativo conferido — segue para resumo/contrato
  * - expirada: na fila com a aprovação vencida (atribuir exige nova Camada 1)
  */

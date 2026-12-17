@@ -13,7 +13,7 @@ function montar() {
     contratoCredito: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     ativo: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     documentoAssinatura: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    proposta: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    proposta: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), findMany: jest.fn().mockResolvedValue([{ id: 'prop-1' }]) },
     logAuditoria: { create: jest.fn().mockResolvedValue({}) },
   };
   const prisma = {
@@ -68,7 +68,15 @@ describe('ContratoService.cancelarNaoEfetivado — hooks de cancelamento (27/10)
 
     expect(r.resultado).toBe('cancelado');
     expect(tx.contratoCredito.updateMany).toHaveBeenCalledTimes(1);
-    expect(tx.ativo.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['ativo-1'] }, status: 'EM_CONTRATO' }, data: { status: 'DISPONIVEL' } });
+    // Carro confirmado volta Reservado para a proposta (doc 02 §31.7); o resto vai ao estoque.
+    expect(tx.ativo.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['ativo-1'] }, status: 'EM_CONTRATO', reservadoPropostaId: { in: ['prop-1'] } },
+      data: { status: 'RESERVADO' },
+    });
+    expect(tx.ativo.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['ativo-1'] }, status: 'EM_CONTRATO' },
+      data: { status: 'DISPONIVEL', reservadoPropostaId: null, reservadoEm: null },
+    });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('ZapSign respondeu HTTP 500'));
     warn.mockRestore();
   });

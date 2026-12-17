@@ -4069,8 +4069,8 @@ conferido e contrato gerado — ponta a ponta em homolog.
     "Aguardando confirmação do veículo" — com o mesmo carro e os mesmos valores, é um clique.
     Propostas da lista de espera com conferência já confirmada contam como confirmadas.
 
-**Pendente de decisão (Luís):** entrada na troca de carro — mantida em reais (padrão acima) ou
-recalculada pelo percentual da base sobre o carro novo?
+**Entrada na troca de carro (decisão Luís, 16/12):** mantida **em reais** — o valor aprovado não
+muda com o carro; o que muda é o saldo parcelado.
 
 ---
 

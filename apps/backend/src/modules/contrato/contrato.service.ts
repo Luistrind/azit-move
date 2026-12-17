@@ -113,9 +113,20 @@ export class ContratoService {
         data: { status: 'ENCERRADO', motivoEncerramento: 'CANCELAMENTO', dataEncerramento: new Date() },
       });
       if (ativoIds.length) {
+        // O carro confirmado continua da proposta (doc 02 §31.7): volta a
+        // Reservado para ela, que reformaliza sem confirmar de novo. Sem
+        // proposta dona (legado), volta ao estoque como antes.
+        const propostas = await tx.proposta.findMany({ where: { contratoGeradoId: contrato.id }, select: { id: true } });
+        const propostaIds = propostas.map((p) => p.id);
+        if (propostaIds.length) {
+          await tx.ativo.updateMany({
+            where: { id: { in: ativoIds }, status: 'EM_CONTRATO', reservadoPropostaId: { in: propostaIds } },
+            data: { status: 'RESERVADO' },
+          });
+        }
         await tx.ativo.updateMany({
           where: { id: { in: ativoIds }, status: 'EM_CONTRATO' },
-          data: { status: 'DISPONIVEL' },
+          data: { status: 'DISPONIVEL', reservadoPropostaId: null, reservadoEm: null },
         });
       }
       await tx.documentoAssinatura.updateMany({

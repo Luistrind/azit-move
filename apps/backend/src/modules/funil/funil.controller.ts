@@ -9,6 +9,7 @@ import { SimulacaoService } from './simulacao.service';
 import { PropostaService } from './proposta.service';
 import { FormalizacaoService } from './formalizacao.service';
 import { EntradaPagaForaService } from './entrada-paga-fora.service';
+import { ConfirmacaoVeiculoService } from './confirmacao-veiculo.service';
 import { z } from 'zod';
 import { MAX_PARCELAS_CARTAO_ENTRADA } from '@azit/utils';
 import { criarLeadSchema, CriarLeadDto } from './dto/lead.dto';
@@ -37,10 +38,8 @@ import {
   EnviarAnaliseDto,
   adicionarProdutoSchema,
   AdicionarProdutoDto,
-  atribuirVeiculoSchema,
-  AtribuirVeiculoDto,
-  conferirVeiculoSchema,
-  ConferirVeiculoDto,
+  confirmarVeiculoSchema,
+  ConfirmarVeiculoDto,
 } from './dto/proposta.dto';
 import { Area, AREAS_CONTRATO } from '../../common/decorators/area.decorator';
 
@@ -55,6 +54,7 @@ export class FunilController {
     private readonly simulacao: SimulacaoService,
     private readonly proposta: PropostaService,
     private readonly formalizacao: FormalizacaoService,
+    private readonly confirmacaoVeiculo: ConfirmacaoVeiculoService,
   ) {}
 
   // --- 7.2 Lead ---
@@ -136,28 +136,25 @@ export class FunilController {
     return this.proposta.listaEspera();
   }
 
+  // Confirmação do veículo antes da formalização — fluxo único (doc 02 §31.7):
+  // mesmo carro e preço confirma direto; outro carro vai para a Central.
   @Roles(RoleUsuario.ADMIN, RoleUsuario.OPERADOR)
-  @Post('propostas/:id/atribuir-veiculo')
+  @Post('propostas/:id/confirmar-veiculo')
   @HttpCode(200)
-  atribuirVeiculo(
+  confirmarVeiculo(
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(atribuirVeiculoSchema)) dto: AtribuirVeiculoDto,
+    @Body(new ZodValidationPipe(confirmarVeiculoSchema)) dto: ConfirmarVeiculoDto,
     @CurrentUser() user: UsuarioAutenticado,
   ) {
-    return this.proposta.atribuirVeiculo(id, dto.ativoId, user.id);
+    return this.confirmacaoVeiculo.confirmar(id, dto, user.id);
   }
 
-  // Conferência do carro real pela análise (confirmar) ou devolução à fila.
-  @Roles(RoleUsuario.ADMIN, RoleUsuario.OPERADOR, RoleUsuario.APROVADOR, RoleUsuario.DIRETOR)
-  @Area(AreaSistema.COMERCIAL, AreaSistema.ANALISE_CADASTRO)
-  @Post('propostas/:id/conferir-veiculo')
+  // Retira o pedido da Central antes da decisão (o carro escolhido é solto).
+  @Roles(RoleUsuario.ADMIN, RoleUsuario.OPERADOR)
+  @Post('propostas/:id/cancelar-pedido-veiculo')
   @HttpCode(200)
-  conferirVeiculo(
-    @Param('id') id: string,
-    @Body(new ZodValidationPipe(conferirVeiculoSchema)) dto: ConferirVeiculoDto,
-    @CurrentUser() user: UsuarioAutenticado,
-  ) {
-    return this.proposta.conferirVeiculo(id, dto, user.id);
+  cancelarPedidoVeiculo(@Param('id') id: string, @CurrentUser() user: UsuarioAutenticado) {
+    return this.confirmacaoVeiculo.cancelarPedido(id, user.id);
   }
 
   @Get('propostas/:id')

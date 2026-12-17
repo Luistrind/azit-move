@@ -66,6 +66,7 @@ export class AprovacaoService {
       case 'rescisao': // referenciaId é o contrato (doc 02 §29)
         return `/contratos/${a.referenciaId}`;
       case 'condicao_fora_parametro':
+      case 'confirmacao_veiculo': // doc 02 §31.7
         return `/propostas/${a.referenciaId}`;
       case 'credito_avulso':
       case 'reembolso_parcelado':
