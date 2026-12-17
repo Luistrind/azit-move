@@ -352,6 +352,33 @@ Uma opção concreta apresentada na simulação. **Três origens**:
 >    contrato, acompanhado até o crédito cair (a Azit não antecipa); estorno/chargeback avisa a
 >    Carteira. O acréscimo fica registrado, não vira crédito do cliente.
 
+> **Entrada DIVIDIDA entre cartão e Pix (decisão 2026-12-16, Luís).** Além de Pix e cartão, o
+> operador pode **dividir** a entrada: informa quanto vai no cartão (e em quantas parcelas) e o
+> restante vai no Pix. Regra:
+> 1. **As duas partes somam a entrada**; cada uma maior que zero e acima do mínimo de cobrança do
+>    Asaas. O acréscimo do cartão (item 1 acima) incide **só sobre a parte do cartão**; a tela
+>    mostra o total do cartão com acréscimo e o Pix do restante antes de gerar.
+> 2. **Um link de cada vez, cartão primeiro.** O sistema gera só o parcelamento no cartão (mesma
+>    referência `ativacao:<contrato>`) e mostra o link para o operador enviar. Cartão recusado ou
+>    não pago: nada entrou, o operador cancela e refaz com outra divisão ou outra forma. Com o
+>    cartão **confirmado** (todas as parcelas, item 3 acima), o sistema **gera sozinho a cobrança
+>    Pix do restante** e mostra o novo link; o operador é avisado para enviar.
+> 3. **Ativa quando a segunda parte é paga.** Dia zero = data do pagamento do Pix (o que completa
+>    a entrada). A regra da entrada inteira vale para a **soma das duas partes** (acréscimo fora).
+>    Cartão confirmado sozinho não ativa nada.
+> 4. **Primeira parte paga e a segunda não:** o contrato não ativa e nada é desfeito sozinho. A
+>    Carteira é avisada (a mesma notificação da entrada incompleta, §32.6) quando o Pix vence sem
+>    pagamento; o operador gera de novo o Pix, passa o restante para outro cartão, ou cancela e
+>    devolve o cartão pelo Asaas — tratamento à mão (padrão provisório, Regra 12).
+> 5. **Conciliação e Carteira:** a parte do cartão vira recebimentos de cartão (item 6 acima,
+>    acompanhados até o crédito); a parte do Pix conta no dia do pagamento. No Recebido (§27.13
+>    item 1), só a parte do cartão sai do caixa e entra parcela a parcela no crédito; o
+>    `LancamentoConta` ENTRADA_CONTRATO segue pelo valor inteiro da entrada.
+> 6. **Na tela** o bloco da entrada mostra as duas partes com a situação de cada uma ("Cartão 4×
+>    R$ X — confirmado" · "Pix R$ Y — aguardando pagamento") e o link da parte em aberto.
+> 7. **Auditoria:** quem dividiu, valores de cada parte, parcelas do cartão, acréscimo, e a
+>    geração automática do Pix.
+
 ### 4-A.4 Proposta
 
 A oferta escolhida formalizada como pedido de crédito. É o que **persiste** e tem **máquina de estados própria** (distinta da do ContratoCredito). A proposta aprovada **gera** o ContratoCredito.
@@ -3428,7 +3455,8 @@ recebo". (O painel inicial do Asaas filtra por **data de vencimento** — não s
    estornada não conta. O lançamento da entrada na conta (`LancamentoConta` ENTRADA_CONTRATO)
    continua existindo para o contrato e a ficha, mas **sai do caixa** quando a entrada foi paga no
    cartão. Vale para os dois caminhos: cartão feito à mão e ligado pelo botão "Entrada já paga no
-   Asaas", e entrada cobrada no cartão pelo sistema. Entrada paga por Pix ou boleto segue contando
+   Asaas", e entrada cobrada no cartão pelo sistema. Entrada **dividida** entre cartão e Pix (§4-A.3, 16/12): só a
+   parte do cartão sai do caixa; a do Pix conta no dia do pagamento. Entrada paga por Pix ou boleto segue contando
    no dia do pagamento. Caso Wanderson (2026120004): os R$ 1.990,00 saem de novembro; entram
    R$ 497,50 em cada mês de crédito (previstos 28/12, 29/01, 02/03 e 05/04).
 2. **Pagamento parcial conta no dia em que entra.** Cada pagamento registrado na fatura
@@ -3929,6 +3957,11 @@ decidido automaticamente por esse bloco (segue a política §14: é insumo do an
 
 ### 31.4 Atribuição do veículo e estado Reservado
 
+> **Revisto em 2026-12-16 (§31.7, decisão Luís):** a atribuição da lista de espera passou a ser
+> um caso da **confirmação do veículo** do fluxo único. O OK do carro real é uma **aprovação na
+> Central** (`confirmacao_veiculo`), não mais a conferência da análise (itens 4 e 6 abaixo ficam
+> como histórico); devolvida/reprovada, a proposta volta à fila sobre a mesma referência.
+
 1. O operador abre a proposta na lista e escolhe um ativo **disponível** (busca por modelo/placa).
 2. O sistema **reserva** o ativo: `status = RESERVADO`, `reservadoPropostaId`, `reservadoEm`.
    Reservado **não aparece** como disponível para simulação nem para outra atribuição; aparece na
@@ -3962,78 +3995,82 @@ veículo + conferência do analista + notificação; (6) ativos reservados fora 
 na formalização. Marco de validação: lead sem carro aprovado, carro cadastrado, atribuído,
 conferido e contrato gerado — ponta a ponta em homolog.
 
-### 31.7 Troca do veículo em proposta aprovada (proposta 2026-12-16; aprovação no lugar da análise decidida pelo Luís em 16/12)
+### 31.7 Confirmação do veículo antes da formalização — fluxo único (decisão Luís, 2026-12-16)
 
-> **Contexto.** Pergunta do Luís (16/12): o carro de uma proposta que já passou pela análise e
-> foi aprovada pode ser trocado? Hoje só a proposta da lista de espera (§31.4) recebe carro
-> depois da aprovação; a que nasceu com placa recusa a troca ("Esta proposta já nasceu com um
-> veículo do estoque") e o caminho é uma proposta nova — que refaz cadastro, Camada 1 e análise
-> sem necessidade. Casos típicos: o cliente quer outro carro, o carro foi vendido a outra pessoa,
-> o carro deu problema (mecânica, sinistro, preparação demorada).
+> **Contexto.** Pergunta do Luís (16/12): dá para trocar a placa de uma proposta já aprovada?
+> Não dava — só a lista de espera (§31.4) recebia carro depois da aprovação, e a primeira
+> resposta foi uma regra própria para a troca. O Luís recusou o puxadinho: **um fluxo só para
+> todas as situações**. O cliente é aprovado sobre uma **base** (um carro do estoque ou um modelo
+> de referência da lista de espera) e, depois de aprovado, **todo** veículo passa por uma
+> **confirmação** antes de liberar a formalização.
 >
-> **Brecha achada na varredura (16/12):** o carro de uma proposta aprovada **não fica
-> reservado**. Ele continua Disponível, aparece em outra simulação e pode ser aprovado para
-> outra pessoa; a formalização não confere se o carro ainda está livre (só se há preparação
-> aberta) e o segundo contrato passaria por cima do primeiro. Ver item 8.
+> **Brecha que o fluxo fecha (achada na varredura de 16/12):** o carro de uma proposta aprovada
+> não ficava reservado — continuava Disponível, podia ser aprovado para outra pessoa, e a
+> formalização só conferia preparação aberta; o segundo contrato passaria por cima do primeiro.
+>
+> **Decisões (Luís, 16/12):** o OK de carro diferente da base é **sempre uma aprovação na
+> Central** (motor único §7.9-A) — inclusive na lista de espera, onde substitui a conferência da
+> análise; a troca **não volta para a análise** (o cadastro aprovado não muda com o carro); a
+> troca com contrato em *Aguardando assinatura* deixa de existir, porque o contrato só nasce com o
+> carro confirmado.
 
-**Decisão Luís (16/12):** a troca **não volta para a análise** — o cadastro do cliente já foi
-analisado e aprovado e não muda com o carro. Ela passa por **uma aprovação** no motor único
-(§7.9-A), na Central de Aprovações. A atribuição da lista de espera (§31.4) continua com a
-conferência da análise; esta regra vale só para a proposta que nasceu com placa.
+1. **A análise aprova a pessoa sobre uma base.** Base = o carro do estoque escolhido na simulação
+   (proposta com `ativoId`) ou o modelo de referência FIPE (`referenciaId`, §31.1). A base **não
+   reserva** o carro: ele segue Disponível e pode ser base de outra proposta. Nada muda na
+   análise (§14, §31.2).
+2. **Depois do parecer favorável, a proposta fica "Aguardando confirmação do veículo"** (situação
+   calculada, Regra 7: aprovada sem `veiculoConferidoEm`). Sem confirmação, **nenhuma** proposta
+   gera contrato — com placa ou por referência.
+3. **Confirmar o veículo** (Admin e Operador, no detalhe da proposta e na lista de espera): o
+   operador indica o carro que o cliente vai levar — o mesmo da base ou outro do estoque que
+   possa ser oferecido (Disponível ou Em preparação, com o alerta do §25.8; nunca Reservado nem
+   Em contrato). O sistema recalcula pelo mesmo motor, mesmos parâmetros versionados, mesmo
+   prazo/frequência e **mesma entrada em reais**, e compara com os valores aprovados.
+   - **Mesmo carro e mesmos valores** → confirmação direta: `veiculoConferidoEm` é carimbado, o
+     carro vira **Reservado** para a proposta e ela segue para formalizar.
+   - **Carro diferente da base, ou valores diferentes** (carro com outro preço desde a aprovação,
+     lista de espera — que sempre troca a referência por um carro real) → **aprovação na
+     Central**. O carro escolhido fica **Reservado** para a proposta enquanto o pedido corre; o
+     carro da base não é tocado.
+   - **Motivo** (obrigatório quando o carro muda): *cliente pediu outro carro* · *carro vendido
+     ou indisponível* · *problema no carro* · *carro chegou* (lista de espera) · *outro* (texto).
+4. **Aprovação na Central** — tipo de operação **`confirmacao_veiculo`** no catálogo de alçadas
+   (papéis, limites e quantas aprovações em Configurações › Alçadas, como os demais). Valor da
+   solicitação = **valor de venda do carro escolhido** (padrão provisório, Regra 12). Vale tudo do
+   motor: segregação, recomendar, pedir complemento, trilha.
+   - **Dossiê:** base e carro escolhido lado a lado (bloco Veículo do §31.2 para cada um; para
+     referência, modelo e FIPE), parcela, prazo, entrada e proteção — aprovado × novo —, o motivo,
+     a validade restante da aprovação e o aviso **"fora de parâmetro"** quando o carro novo sai da
+     política.
+   - **Aprovada** → efetivação: os valores novos entram na proposta, o carro escolhido vira o
+     `ativoId` (a referência fica no histórico, §31.1), `veiculoConferidoEm` é carimbado e a
+     proposta segue para formalizar.
+   - **Reprovada ou cancelada** → o carro escolhido é solto (`statusAoSoltarReserva`) e a
+     proposta volta a "Aguardando confirmação do veículo" sobre a mesma base, para outra escolha.
+5. **Reserva:** o carro só fica preso na confirmação (direta ou pedida). Dois clientes aprovados
+   sobre o mesmo carro: **quem confirma primeiro leva**; o outro vê "carro reservado para outra
+   proposta" e escolhe outro (pela Central). A reserva cai sozinha quando a proposta é cancelada
+   ou expira (§31.3).
+6. **Trocar depois de confirmado:** enquanto não houver contrato, "Trocar veículo" refaz o item 3
+   com outro carro (sempre pela Central); o carro confirmado só é solto quando a troca é
+   aprovada. Depois do contrato gerado não há troca nesta regra; contrato assinado/ativo troca de
+   carro por **novação** (§7.7b).
+7. **Formalização exige** veículo confirmado e o carro **Reservado para esta proposta**, sem
+   pedido de confirmação pendente. Na formalização ele vira Em contrato, como hoje.
+8. **Validade e histórico:** a aprovação continua contando **60 dias** do parecer
+   (`DIAS_VALIDADE_APROVACAO_ESPERA`); vencida, confirmar exige nova Camada 1 (§31.3). Cada
+   confirmação e troca fica no histórico da proposta (base → carro, motivo, quem pediu, quem
+   aprovou). Um pedido por vez; trocas livres (padrão provisório, Regra 12). Auditoria:
+   `veiculo_confirmado`, `confirmacao_veiculo_pedida`, `proposta_veiculo_trocado` e as decisões
+   na trilha do motor.
+9. **Avisos:** pedidos chegam a quem tem alçada pela Central; quem pediu é avisado da decisão. A
+   notificação de área da Análise ao atribuir carro (§31.4 item 6) deixa de existir.
+10. **Na entrada em produção:** propostas já aprovadas e ainda sem contrato aparecem como
+    "Aguardando confirmação do veículo" — com o mesmo carro e os mesmos valores, é um clique.
+    Propostas da lista de espera com conferência já confirmada contam como confirmadas.
 
-1. **Quando:** proposta **Aprovada** e **sem contrato gerado**. Com contrato em *Aguardando
-   assinatura* a troca não aparece; o caminho é cancelar o contrato (a proposta volta a
-   Aprovada) e então trocar. Depois de assinado/ativo, troca de carro é **novação** (§7.7b),
-   nunca esta regra.
-2. **Quem pede:** Admin e Operador (os mesmos da atribuição), pelo botão **"Trocar veículo"** no
-   detalhe da proposta. O botão só aparece quando a troca é possível (regra "não mostrar o que
-   não pode"); com pedido pendente aparece "Troca aguardando aprovação" com link para o dossiê.
-3. **Motivo obrigatório**, de uma lista curta: *cliente pediu outro carro* · *carro vendido ou
-   indisponível* · *problema no carro* · *outro* (com texto). Vai para a auditoria e para o
-   dossiê da aprovação.
-4. **O carro novo:** escolhido entre os ativos que podem ser oferecidos (Disponível ou Em
-   preparação, com o alerta do §25.8), nunca um Reservado nem um Em contrato. Ao pedir, ele vira
-   **Reservado** para esta proposta (§31.4 item 2), para ninguém pegá-lo enquanto a aprovação
-   corre. O carro anterior **continua com a proposta** até a decisão.
-5. **Recalcula com o carro novo** pelo mesmo motor, mesmos parâmetros versionados, mesmo
-   prazo/frequência e **mesma entrada em reais**; o resultado fica guardado no pedido ao lado dos
-   valores aprovados. A proposta **não é sobrescrita** até a aprovação.
-6. **Aprovação no motor único** (§7.9-A), tipo de operação novo **`troca_veiculo_proposta`** no
-   catálogo de alçadas (o admin define papéis, limites e quantas aprovações em Configurações ›
-   Alçadas, como nos demais tipos). Valor da solicitação = **valor de venda do carro novo**
-   (padrão provisório, Regra 12). Vale tudo do motor: segregação (quem pediu não decide),
-   recomendar, pedir complemento, trilha.
-   - **Dossiê:** os **dois carros** lado a lado (o aprovado e o novo, com o bloco Veículo do
-     §31.2), parcela, prazo, entrada e proteção — aprovada × nova —, o motivo, a validade
-     restante da aprovação e o aviso **"fora de parâmetro"** quando o carro novo sai da política.
-   - **Aprovada** → efetivação: os valores do carro novo entram na proposta, o carro novo passa a
-     ser o `ativoId` dela, `veiculoConferidoEm` é carimbado e o carro anterior é **solto** — volta
-     a Disponível, ou a Em preparação se o checklist estiver aberto (`statusAoSoltarReserva`).
-     Segue para formalizar.
-   - **Reprovada ou cancelada** → o carro novo é solto e a proposta segue com o carro anterior e
-     os valores aprovados, sem mudança.
-7. **Validade e histórico:** a aprovação do cadastro continua contando **60 dias** do parecer
-   (`DIAS_VALIDADE_APROVACAO_ESPERA`); vencida, a troca exige nova Camada 1, como no §31.3. Cada
-   troca fica no histórico da proposta (carro anterior → carro novo, motivo, quem pediu, quem
-   aprovou). Um pedido de troca por vez; quantidade de trocas livre (padrão provisório, Regra
-   12). Auditoria: `proposta_troca_veiculo_pedida`, `proposta_veiculo_trocado` (efetivação) e as
-   decisões na trilha do motor.
-8. **Fecha a brecha da reserva:** a formalização passa a exigir que o carro da proposta esteja
-   livre — Disponível/Em preparação sem outra proposta, ou Reservado **para ela** — e que não
-   haja troca pendente. Carro já Em contrato ou reservado por outra proposta bloqueia o "Gerar
-   contrato" com o motivo e oferece "Trocar veículo".
-9. **Avisos:** quem tem alçada recebe o pedido na Central de Aprovações (como os demais tipos);
-   quem pediu é avisado da aprovação ou reprovação.
-
-**Pendente de decisão (Luís):**
-
-- **(a) Reservar o carro já na aprovação de toda proposta?** A regra acima só reserva na troca e
-  barra na formalização (item 8). Reservar na aprovação impede de vez que dois clientes sejam
-  aprovados para o mesmo carro, mas tira o carro da vitrine enquanto o aprovado não fecha (60
-  dias). Sugestão: reservar na aprovação, com a reserva caindo junto com a validade.
-- **(b) Entrada:** mantida em reais (padrão acima) ou recalculada pelo percentual do carro novo?
-- **(c) Troca com contrato em Aguardando assinatura:** fica como está (cancelar e trocar) ou o
-  sistema faz as duas coisas num passo só?
+**Pendente de decisão (Luís):** entrada na troca de carro — mantida em reais (padrão acima) ou
+recalculada pelo percentual da base sobre o carro novo?
 
 ---
 
