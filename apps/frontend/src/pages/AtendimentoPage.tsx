@@ -412,7 +412,7 @@ export function AtendimentoPage() {
   // Correção 22/09 (caso real em produção): um arquivo que falha NÃO interrompe
   // os seguintes — cada um sobe sozinho e, no fim, a tela diz quais não entraram
   // e por quê. Arquivo acima do limite é barrado antes de sair do navegador.
-  // Limite por arquivo: @azit/utils (50 MB desde 18/12), o mesmo do servidor.
+  // Limite por arquivo: @azit/utils (100 MB desde 18/12), o mesmo do servidor.
   async function anexarVarios(tipo: string, files: File[], descricao?: string) {
     if (!proposta || files.length === 0) return;
     setErro(null);

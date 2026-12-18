@@ -131,7 +131,7 @@ export function PropostaDetalhePage() {
   }
 
   async function anexarArquivo(titularId: string, tipo: string, file: File) {
-    // Limite por arquivo: @azit/utils (50 MB desde 18/12), o mesmo do servidor.
+    // Limite por arquivo: @azit/utils (100 MB desde 18/12), o mesmo do servidor.
     const grande = arquivoGrandeDemais(file.name, file.size);
     if (grande) { alert(grande); return; }
     const conteudo = await new Promise<string>((res, rej) => {
