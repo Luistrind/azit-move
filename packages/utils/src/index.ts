@@ -4,6 +4,7 @@ export * from './status-parcela';
 export * from './money';
 export * from './formatters';
 export * from './documento';
+export * from './arquivo';
 export * from './cronograma';
 export * from './campanha';
 export * from './regua';

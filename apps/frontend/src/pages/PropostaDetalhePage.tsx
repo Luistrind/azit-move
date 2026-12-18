@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatCurrency, rotuloPlanoParcelas } from '@azit/utils';
+import { arquivoGrandeDemais, formatCurrency, rotuloPlanoParcelas } from '@azit/utils';
 import { analiseService } from '../services/analise.service';
 import { contratoService } from '../services/contrato.service';
 import { originacaoService } from '../services/originacao.service';
@@ -27,8 +27,6 @@ import { AreaSistema } from '@azit/types';
 const PAPEL_LABEL: Record<string, string> = {
   comprador_principal: 'Comprador principal', comprador_secundario: 'Comprador secundário', garantidor: 'Garantidor',
 };
-// Limite por arquivo (22/09): 20 MB — em base64 vira ~27 MB; o servidor aceita 30.
-const LIMITE_ARQUIVO = 20 * 1024 * 1024;
 const DOC_LABEL: Record<string, string> = {
   cnh: 'CNH', comprovante_endereco: 'Comp. endereço', comprovante_renda: 'Comp. renda', relatorio_brick: 'Relatório Brick', anexo_analise: 'Anexo da análise',
 };
@@ -133,7 +131,9 @@ export function PropostaDetalhePage() {
   }
 
   async function anexarArquivo(titularId: string, tipo: string, file: File) {
-    if (file.size > LIMITE_ARQUIVO) { alert(`${file.name}: grande demais (${(file.size / 1024 / 1024).toFixed(1)} MB; limite 20 MB)`); return; }
+    // Limite por arquivo: @azit/utils (50 MB desde 18/12), o mesmo do servidor.
+    const grande = arquivoGrandeDemais(file.name, file.size);
+    if (grande) { alert(grande); return; }
     const conteudo = await new Promise<string>((res, rej) => {
       const r = new FileReader();
       r.onload = () => res(r.result as string);
@@ -150,7 +150,8 @@ export function PropostaDetalhePage() {
     const falhas: string[] = [];
     try {
       for (const file of files) {
-        if (file.size > LIMITE_ARQUIVO) { falhas.push(`${file.name}: grande demais (${(file.size / 1024 / 1024).toFixed(1)} MB; limite 20 MB)`); continue; }
+        const grande = arquivoGrandeDemais(file.name, file.size);
+        if (grande) { falhas.push(grande); continue; }
         try {
           const conteudo = await new Promise<string>((res, rej) => {
             const r = new FileReader();

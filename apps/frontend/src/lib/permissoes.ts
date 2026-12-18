@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AreaSistema, mensagemSemAcessoArea } from '@azit/types';
+import { LIMITE_ARQUIVO_UPLOAD_MB } from '@azit/utils';
 import { useAuthStore } from '../stores/authStore';
 import { usuarioService } from '../services/usuario.service';
 import { toast } from '../components/Toast';
@@ -113,7 +114,7 @@ export function mensagemErro(e: unknown): string {
     (err?.response?.status === 403
       ? 'Sem permissão para esta operação'
       : err?.response?.status === 413
-        ? 'Arquivo grande demais para enviar — reduza a foto ou o PDF (limite de 20 MB)'
+        ? `Arquivo grande demais para enviar — reduza a foto ou o PDF (limite de ${LIMITE_ARQUIVO_UPLOAD_MB} MB)`
         : 'Operação não permitida')
   );
 }
