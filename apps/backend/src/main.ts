@@ -15,7 +15,7 @@ async function bootstrap() {
     // bodyLimit: o padrão do Fastify é 1 MB — foto de celular em base64 passa disso e
     // voltava 413 sem mensagem ("Operação não permitida", caso real 22/09). Os PDFs
     // de contrato do legado (16 páginas assinadas) também passam de 1 MB.
-    // 18/12: o limite sai de @azit/utils (50 MB por arquivo, em base64) — o mesmo
+    // 18/12: o limite sai de @azit/utils (100 MB por arquivo, em base64) — o mesmo
     // número que a tela usa para barrar antes de enviar.
     // trustProxy (13/11, doc 06 §2.5): atrás do Traefik/Swarm o req.ip era o IP do
     // proxy — o limite por IP e o registro de acessos precisam do IP do cliente
