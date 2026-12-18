@@ -1,4 +1,4 @@
-import { PRAZOS_PADRAO_COMPRA_MESES, rotuloAtivo } from '@azit/utils';
+import { arquivoGrandeDemais, PRAZOS_PADRAO_COMPRA_MESES, rotuloAtivo } from '@azit/utils';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -412,7 +412,7 @@ export function AtendimentoPage() {
   // Correção 22/09 (caso real em produção): um arquivo que falha NÃO interrompe
   // os seguintes — cada um sobe sozinho e, no fim, a tela diz quais não entraram
   // e por quê. Arquivo acima do limite é barrado antes de sair do navegador.
-  const LIMITE_ARQUIVO = 20 * 1024 * 1024; // 20 MB (em base64 vira ~27 MB; o servidor aceita 30)
+  // Limite por arquivo: @azit/utils (50 MB desde 18/12), o mesmo do servidor.
   async function anexarVarios(tipo: string, files: File[], descricao?: string) {
     if (!proposta || files.length === 0) return;
     setErro(null);
@@ -420,8 +420,9 @@ export function AtendimentoPage() {
     const falhas: string[] = [];
     try {
       for (const file of files) {
-        if (file.size > LIMITE_ARQUIVO) {
-          falhas.push(`${file.name}: grande demais (${(file.size / 1024 / 1024).toFixed(1)} MB; limite 20 MB)`);
+        const grande = arquivoGrandeDemais(file.name, file.size);
+        if (grande) {
+          falhas.push(grande);
           continue;
         }
         try {
